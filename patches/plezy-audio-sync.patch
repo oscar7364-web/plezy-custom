@@ -1,0 +1,3861 @@
+diff --git a/AUDIO-SYNC-EDITION.md b/AUDIO-SYNC-EDITION.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..509a489a2cea9c2afdff179974d1637d50e9551d
+--- /dev/null
++++ b/AUDIO-SYNC-EDITION.md
+@@ -0,0 +1,55 @@
++# Plezy 2.26.0 — Shutdown + Audio Sync Edition
++
++This is a private experimental derivative of the previous Shutdown Edition,
++not a new upstream Plezy release. Read [Audio-Sync-Edition.txt](Audio-Sync-Edition.txt)
++for how to build, install, import, and run the Windows acceptance tests.
++The original Shutdown Edition documentation describes the previous artifact
++and its historical checksums, *not* this source archive.
++
++## Source changes
++
++- `windows/runner/audio_sync_devices.{cpp,h}`: Core Audio endpoint enumeration,
++  COM endpoint notifications and native Flutter channel; process-owned active
++  audio-session lookup; guarded first-run profile import confirmation.
++- `windows/runner/flutter_window.{cpp,h}`, `main.cpp`, `Runner.rc`,
++  `mpv/display_mode_manager.cpp`, CMake: isolated product identity, single-instance
++  and registry keys, native channel lifetime, message dispatch.
++- `lib/services/audio_sync_route.dart`, `windows_audio_sync.dart`,
++  `player_sync_offsets.dart`: routing precedence, persisted profiles, serialized
++  native writes, event-driven default change with short settling retry plus
++  reconciliation for mixer/actual-route changes during playback.
++- `lib/screens/settings/audio_sync_profiles_screen.dart`,
++  `playback_settings_screen.dart`, `sync_offset_control.dart`: settings,
++  list of connected and saved devices, default, precise value editing,
++  player sync control and profile-switch safeguards.
++- `lib/services/windows_profile_import.dart`, `main.dart`, database open:
++  first-launch opt-in, read-only snapshot of prior profile, original
++  download/cache rows excluded, independent preference/storage root.
++- `windows/shutdown/build.ps1`, `setup.nsi`, `BUILD-AUDIO-SYNC.cmd`:
++  new independent installation/install/uninstall identity, official
++  automatic update checks disabled, Windows packaging build.
++- `.github/workflows/audio-sync-edition.yml`: optional manually dispatched
++  Windows CI; original upstream workflows archived as non-active reference.
++
++## Verified on Linux during preparation
++
++- Input installer SHA-256 matches the historical Shutdown Edition:
++  `6cae3fe0706cb6f4efe9236bcf01347acc5ed74691a1117fd40bb1dc4df451b2`.
++- With the pinned Flutter 3.47.1 source, Dart 3.13.1 SDK,
++  patched product SDK and lockfile dependencies, the Dart frontend compiler
++  completed for Windows target (108 MiB Kernel dill).
++  This is intermediate code, **not** a Windows AOT binary or installer.
++- Native `audio_sync_devices.cpp`, `flutter_window.cpp`, and `main.cpp`
++  separately compile to Windows x64 COFF objects with LLVM-MinGW using
++  the corresponding Flutter wrapper headers and pinned mpv headers.
++  New module compiles with warnings treated as errors. This verifies
++  compilation of these translation units but not full MSVC linking.
++- `dart test/audio_sync/route_smoke.dart`: 10 passing route selection cases.
++- `python test/audio_sync/import_smoke.py`: synthetic SQLite and JSON
++  read-only copy/sanitize checks, including original data hashes.
++- No physical Windows device or full release installer test was performed.
++  Run the Windows build and acceptance tests before relying on this edition.
++
++The original Shutdown implementation and its tests remain included. All
++code remains under GPL-3.0; see LICENSE and TRADEMARKS.md for private-use
++conditions and attribution.
+diff --git a/Audio-Sync-Edition.txt b/Audio-Sync-Edition.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b26ce99f1e1278f19f088d7fbf5a61bf794dce25
+--- /dev/null
++++ b/Audio-Sync-Edition.txt
+@@ -0,0 +1,120 @@
++PLEZY 2.26.0 — AUDIO SYNC EDITION (Windows x64)
++=============================================
++
++Prywatna wersja eksperymentalna, bazująca na wcześniejszej Plezy 2.26.0
++Shutdown Edition. Nie jest to oficjalne wydanie Plezy. Funkcja Shutdown,
++jej ostrzeżenia, warunki wyłączenia i testy zostały zachowane.
++
++STATUS TEGO ARCHIWUM
++--------------------
++Jest to kod źródłowy, nie gotowa binarka. W środowisku Linux sprawdzono
++kompilację Dart Kernel z targetem Windows i 10 przypadków doboru urządzenia.
++Sprawdzono też SQL i izolację kopii profilu na syntetycznej bazie SQLite.
++Natywny moduł audio sprawdzono kompilatorem krzyżowym Windows x64 (COFF).
++Pełna kompilacja runnera i instalatora wymaga środowiska Windows x64
++z Flutterem 3.47.1 i Visual Studio. Nie wykonano testów na fizycznym PC.
++
++KOMPILACJA WINDOWS
++------------------
++Wymagania:
++* Windows 10/11 x64, Git, Python 3, Flutter dokładnie 3.47.1 (w PATH).
++* Visual Studio 2022 lub nowsze zgodne z Flutterem, z workloadem
++  Desktop development with C++ oraz Windows SDK. Zweryfikuj: flutter doctor -v.
++* NSIS 3.11 (makensis.exe w PATH lub standardowym folderze instalacji).
++* Dostęp do Internetu na czas pobrania zależności przypiętych w lockfile
++  oraz sprawdzonego SHA256 silnika DirectComposition i libmpv.
++
++Rozpakuj ZIP do krótkiej ścieżki bez znaków specjalnych, np. C:\dev\plezy-audio.
++Uruchom BUILD-AUDIO-SYNC.cmd albo z PowerShell, w katalogu źródła:
++  .\windows\shutdown\build.ps1
++
++Skrypt używa Fluttera, kompiluje nowy natywny program, pakuje release do
++instalatora NSIS oraz ZIP. Nie dotyka aktualnej instalacji Plezy.
++Wyniki znajdziesz w build\audio-sync:
++  Plezy-2.26.0-Audio-Sync-Edition-Setup-x64.exe
++  Plezy-2.26.0-Audio-Sync-Edition-Portable-x64.zip
++Nie uruchamiaj starszego skryptu windows/shutdown/release/package.py:
++zachowano go jako dokumentację poprzedniego buildu, a nie metodę pakowania
++nowej edycji. Nie podmieniaj tylko app.so w starej instalacji — nowy kod
++wymaga odrębnego runnera Windows.
++
++Alternatywnie: w prywatnym repozytorium GitHub, do którego masz prawo
++przesłać ten kod, ręcznie uruchom workflow
++"Build Audio Sync Edition (Windows x64)" w Actions. Pliki pojawią się w
++Artifacts po sukcesie. Workflow nie publikuje release i nie uruchamia się
++automatycznie. Nie wykonano tego buildu w obecnym środowisku.
++
++PIERWSZE URUCHOMIENIE I IMPORT
++----------------------------
++1. Zamknij dotychczasowe Plezy.
++2. Zainstaluj NOWĄ edycję (gdy masz już wygenerowany instalator).
++3. Na pierwszym uruchomieniu, jeśli zostanie wykryta dotychczasowa
++   konfiguracja, potwierdź jednorazowy import.
++4. Sprawdź konto, serwery, profile użytkowników i preferencje.
++5. Otwórz Ustawienia > Odtwarzanie wideo > Audio > Synchronizacja audio
++   i włącz osobne profile dla urządzeń. Domyślna korekta to 0 ms.
++
++Nowa instalacja: %LOCALAPPDATA%\Programs\Plezy Audio Sync Edition
++Nowa konfiguracja: %APPDATA%\com.edde746\Plezy Audio Sync Edition
++Stara konfiguracja: %APPDATA%\com.edde746\Plezy
++Nowa edycja ma osobny mutex, klucz rejestru położenia okna i zapis trybu
++wyświetlania. Oficjalne samoczynne aktualizacje są wyłączone, żeby nie
++nadpisały modyfikacji. Nie rejestruje protokołu plezy://.
++
++Import kopiuje preferencje, klucz vault (niezbędny do odczytu danych
++uwierzytelniających), konfigurację połączeń i profile. Dane kont pozostają
++lokalne. Tworzona jest nowa tożsamość klienta, więc w szczególnych
++przypadkach serwer może wymagać ponownego logowania. Nie importuje filmów
++offline, pamięci cache, kolejki pobierania, reguł synchronizacji pobrań,
++oczekujących zmian postępu offline ani wspólnej ścieżki pobierania.
++Oryginał jest otwierany wyłącznie do odczytu. Import jest proponowany
++tylko wtedy, gdy profil nowej edycji jeszcze nie istnieje. Nie nadpisuje
++konfiguracji używanej już w nowej edycji.
++Jeżeli odmówisz importu, możesz nadal użyć standardowego importu
++ustawień Plezy lub zalogować się ponownie. Nie usuwaj starego profilu.
++
++DZIAŁANIE
++---------
++* Identyfikacja stabilnym identyfikatorem endpointu, a nie nazwą.
++* Powiadomienia Core Audio o domyślnych i odłączonych urządzeniach.
++* Rozpoznanie jawnego wyjścia WASAPI lub pojedynczej aktywnej sesji
++  audio tej aplikacji, z fallbackiem do systemowego domyślnego wyjścia.
++* Korekta per urządzenie, zapamiętywanie również odłączonych urządzeń,
++  lista urządzeń dostępnych, usuwanie profili, domyślna korekta nieznanych.
++* Suwak -500 ... +500 ms w krokach 10 ms; kliknięcie wartości pozwala
++  wpisać dokładną korektę w zakresie -10000 ... +10000 ms.
++* Zmiana przez standardowy pasek synchronizacji odtwarzacza zapisuje
++  profil urządzenia, które było aktywne przy tej operacji.
++* W trybie per-device profile zastępują dotychczasowy zakres zapisywania
++  opóźnienia audio; synchronizacja napisów pozostaje bez zmian.
++* Powiadomienia są zdarzeniowe; podczas odtwarzania dodatkowa kontrola co
++  2 s wykrywa zmianę trasy per aplikacja i ponawia korektę po błędzie.
++  Zmiana domyślna wywołuje natychmiastową próbę oraz krótką kontrolę po 300 ms.
++* Wartości ujemne opóźniają obraz, dodatnie dźwięk. Korekta nie mierzy
++  automatycznie fizycznego opóźnienia Bluetooth.
++
++AKCEPTACJA NA WINDOWS (do wykonania po kompilacji)
++-------------------------------------------------
++A. Instalacja obok poprzedniej wersji i import kont; sprawdzić, czy
++   stara instalacja wciąż działa i ma niezmienione ustawienia.
++B. Głośniki 0 ms, AirPods -200 ms (wartość przykładowa): zmiana podczas
++   odtwarzania, przełączenie z powrotem, cykl wielokrotny.
++C. Pauza, następny odcinek, ponowne otwarcie filmu, uśpienie/wybudzenie,
++   odłączenie wszystkich urządzeń, utrata Bluetooth, Stereo/Hands-Free.
++D. Ręczna zmiana wyjścia w Windows i w ustawieniach samego Plezy.
++   Rozpoznanie routingu miksera jest best-effort: przy wielu aktywnych
++   sesjach niejednoznacznych wykorzystywane jest wyjście domyślne.
++E. Zmiana w trakcie przeciągania suwaka, szybkie następujące po sobie
++   zmiany, reset i usunięcie profilu, restart; napisy i scope bez zmian.
++F. Zachowanie Shutdown: wyłącznie próbne odliczanie i anulowanie
++   w pierwszym etapie; faktyczne wyłączenie po zapisaniu pracy.
++G. Deinstalacja nowej wersji usuwa tylko jej program i skróty, nie
++   usuwa profilu ani starej instalacji.
++
++Ograniczenia: urządzenia o nazwach identycznych mają różne ID. Windows
++może przydzielić nowy ID po ponownym sparowaniu lub reinstalacji sterownika.
++Pauza może dezaktywować sesję audio; do wznowienia używany jest domyślny
++endpoint lub jawny wybór, a później ponownie rzeczywista trasa.
++Nie odtwarzaj jednocześnie filmów w obu edycjach podczas diagnostyki:
++ustawienia HDR, systemowy mikser i ekskluzywne urządzenia audio są wspólne
++dla systemu. Testy fizyczne są wymagane przed uznaniem buildu za stabilny.
+diff --git a/BUILD-AUDIO-SYNC.cmd b/BUILD-AUDIO-SYNC.cmd
+new file mode 100644
+index 0000000000000000000000000000000000000000..8031086f056f28981164d9f755087d6fee35991c
+--- /dev/null
++++ b/BUILD-AUDIO-SYNC.cmd
+@@ -0,0 +1,15 @@
++@echo off
++setlocal
++cd /d "%~dp0"
++where flutter.bat >nul 2>nul || (echo Flutter 3.47.1 is not in PATH. See Audio-Sync-Edition.txt.& exit /b 1)
++where python.exe >nul 2>nul || (echo Python 3 is not in PATH.& exit /b 1)
++where makensis.exe >nul 2>nul || (
++  if exist "%ProgramFiles(x86)%\NSIS\makensis.exe" (
++    set "PATH=%ProgramFiles(x86)%\NSIS;%PATH%"
++  ) else (
++    echo NSIS 3.11 is not installed or is not in PATH.
++    exit /b 1
++  )
++)
++powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0windows\shutdown\build.ps1"
++exit /b %ERRORLEVEL%
+diff --git a/SHUTDOWN-EDITION.md b/SHUTDOWN-EDITION.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..c45b279659198a114f8959140e68ff712c494f10
+--- /dev/null
++++ b/SHUTDOWN-EDITION.md
+@@ -0,0 +1,126 @@
++# Plezy 2.26.0 Shutdown Edition
++
++Prywatna modyfikacja dla Windows x64 z 16 grudnia 2026 r. Wersją bazową jest
++[Plezy 2.26.0+160](https://github.com/edde746/plezy/tree/2.26.0),
++rewizja `671a0d7b7bf7dacf37dc4a6086b6a9c0734904f7`.
++Projekt Plezy nie wydał ani nie podpisał tego instalatora.
++
++Kod wraz ze zmianami podlega GPL-3.0. Pełny tekst licencji zawiera [LICENSE](LICENSE).
++Zasady wykorzystania nazwy, logo i usług projektu opisuje [TRADEMARKS.md](TRADEMARKS.md).
++Zachowano oryginalne oznaczenia do użytku osobistego. Kod pozostałych komponentów
++podlega właściwym dla nich licencjom. Informacje licencyjne bibliotek Flutter są też
++w pliku `data/flutter_assets/NOTICES.Z` w obu wydaniach binarnych.
++
++## Zmiany w odtwarzaczu
++
++Instrukcję obsługi po polsku i angielsku zawiera [Shutdown-Edition.txt](Shutdown-Edition.txt).
++Po uruchomieniu aplikacji oraz po otwarciu nowej sesji odtwarzania funkcja jest wyłączona.
++Nie tworzy zadania w Harmonogramie zadań, usługi ani trwałego wpisu o planie wyłączenia.
++
++| Pliki lub katalogi | Zmiana |
++| --- | --- |
++| `lib/services/pc_shutdown.dart`, `lib/services/sleep_timer_service.dart` | Oddzielna instancja zegara dla jednej sesji wideo. Standardowy Sleep Timer zachowuje własne ustawienia i sposób działania. |
++| `lib/widgets/video_controls/desktop_video_controls.dart`, `widgets/pc_shutdown_controls.dart` w tym samym katalogu | Ikona obok zegara, menu z pięcioma czasami i trybem końca materiału, licznik, anulowanie oraz okno ostrzeżenia. |
++| `lib/i18n/pc_shutdown_strings.dart` | Tekst po polsku dla języka polskiego w aplikacji. Dla pozostałych języków używana jest wersja angielska. |
++| `lib/screens/video_player_screen.dart` i części odtwarzacza w `lib/screens/video_player/parts/` | Obsługa ostrzeżenia, wstrzymania i zapisu. Blokada automatycznego przejścia do następnego odcinka, także przy zerowym czasie oczekiwania. |
++| `lib/widgets/video_controls/video_controls.dart`, `parts/markers.dart` | Uwzględnienie pominięcia napisów końcowych. |
++| `lib/services/playback_progress_tracker.dart` | Sprawdzanie potwierdzenia pozycji i wymaganego oznaczenia obejrzenia. |
++| `test/services/`, `test/screens/video_player/playback_reload_failure_test.dart` | Testy czasu, anulowania, menu, synchronizacji, końca odcinka i autoodtwarzania. |
++| `windows/shutdown/` | Skrypty kompilacji i pakowania, instalator NSIS oraz jawna lista plików do usunięcia. |
++
++## Zasady wyłączenia
++
++Przy wybranym czasie ostrzeżenie zajmuje ostatnie 30 sekund. W trybie końca filmu
++zaczyna się po sygnale zakończenia. Liczenie rozpoczyna się po pierwszej klatce okna
++ostrzeżenia. Przed przekazaniem polecenia do Windows aplikacja czeka na potwierdzenie
++postępu z serwera. Opóźnienie sieci może nieco przesunąć moment wyłączenia.
++Błąd, brak potwierdzenia w ciągu 20 sekund, zamknięcie odtwarzacza lub anulowanie
++oznacza rezygnację z wyłączenia. Do automatycznego wyłączenia komputera potrzebne jest połączenie z serwerem.
++
++Aplikacja wywołuje `%SystemRoot%\System32\shutdown.exe` z argumentami `/s /t 0`.
++Całe odliczanie odbywa się w Plezy. Zgodnie z [dokumentacją Microsoft](https://learn.microsoft.com/windows-server/administration/windows-commands/shutdown)
++dodatni czas oczekiwania narzędzia systemowego automatycznie włącza wymuszanie zamknięcia.
++W tym wydaniu inne programy mogą nadal zablokować zamknięcie. Po przekazaniu polecenia
++systemowi aplikacja nie może go już cofnąć.
++
++## Pochodzenie plików
++
++Warstwę aplikacji skompilowano ze zmienionych źródeł w trybie Release AOT dla Windows x64.
++W standardowym układzie Flutter plik `data/app.so` to obraz kodu aplikacji dla maszyny Dart.
++Zachowano oryginalny natywny program uruchamiający, silnik DirectComposition, wtyczki,
++mpv, SQLite i biblioteki uruchomieniowe z [oficjalnego pakietu Windows x64](https://github.com/edde746/plezy/releases/download/2.26.0/plezy-windows-x64-portable.7z).
++Zmieniono obraz AOT oraz podzbiór symboli Material Symbols Rounded. Dodano licencję,
++zasady korzystania z oznaczeń i instrukcję. W instalatorze są też skrót i deinstalator.
++
++Kompilacja zachowuje ustawienia kanału Windows z przepływu pracy projektu, w tym sprawdzanie
++aktualizacji i tryb MS Store. Zgodnie z konfiguracją dla niezależnych kompilacji pominięto
++włączenie raportów Sentry. Aktualizacje z oficjalnego kanału nie zawierają tego rozszerzenia.
++Instalator NSIS 3.11 x64 działa w kontekście użytkownika i nie rejestruje własnego protokołu
++`plezy://`. Obie wersje korzystają ze standardowego profilu Plezy.
++
++## Kompilacja źródeł
++
++W katalogu `windows/shutdown` znajduje się dodatkowy skrypt dla środowiska deweloperskiego
++Windows x64, `build.ps1`. Używa standardowego procesu Flutter i Visual Studio, instaluje
++w SDK wersję silnika wskazaną przez projekt i buduje również natywny program uruchamiający.
++To alternatywna ścieżka dla programistów. Wydane tutaj pliki powstały w sposób opisany poniżej.
++
++Źródła silnika są w [flutter-plezy](https://github.com/edde746/flutter-plezy/tree/windows-v3.47.1%2B2).
++Wersję i sumę archiwum silnika określa `windows/tool/install-patched-engine.ps1`.
++Źródła i wersje mpv podaje [mpv-build](https://github.com/edde746/mpv-build/tree/6dbda06021b128b7adc30161bf7870977e575135)
++oraz `mpv-build.lock.json`. Wersje pakietów Dart utrwala `pubspec.lock`.
++
++Pliki w `windows/shutdown/release/` odtwarzają etapy budowania tej edycji. Ścieżki robocze
++w skryptach ujednolicono. Potrzebny jest pusty katalog roboczy wskazany przez zmienną
++`WK` ze ścieżką bezwzględną. Katalog źródłowy powinien znajdować się osobno.
++
++1. Użyto Flutter 3.47.1, Dart 3.13.1 oraz rewizji silnika `5d531788691ec3404cac0cee66ead4007b177363`.
++   Podkatalogi robocze `flutter-3.47.1`, `dart-sdk` i `flutter_patched_sdk_product`
++   odpowiadają źródłom Flutter, SDK Dart dla Linux x64 oraz bibliotekom platformy Flutter w trybie product.
++   [Archiwa narzędzi](https://storage.googleapis.com/flutter_infra_release/flutter/5d531788691ec3404cac0cee66ead4007b177363/windows-x64-release/windows-x64-flutter.zip)
++   muszą być zgodne z wersją silnika. Oficjalny pakiet przenośny zapisano jako `win.7z` i rozpakowano do `win`.
++2. `dependencies.py` pobiera zależności z pliku blokady, sprawdza SHA-256 pakietów z pub.dev
++   i zapisuje konfigurację pakietów. Użyto Python 3.11+, PyYAML, curl, tar i unzip.
++   `frontend.sh` tworzy rejestrator wtyczek oraz kompiluje `lib/main.dart` dla Windows do `app.dill`.
++3. Polecenie z `aot.cmd` wykonano narzędziem `gen_snapshot.exe` dla windows-x64-release
++   uruchomionym przez Wine w odizolowanej maszynie QEMU. Do pakietu trafia wyłącznie wynik
++   `app.so`. Zewnętrzne symbole debugowania pozostają poza aplikacją.
++4. `subset_font.py` przyjmuje kolejno oryginalny podzbiór z archiwum Windows, pełny font
++   z pakietu `material_symbols_icons` 4.2960.0 i ścieżkę wyjściową `$WK/MaterialSymbolsRounded.ttf`.
++   Wymaga fontTools. Zachowuje dotychczasowe glify i dodaje symbole wyłącznika.
++5. `package.py` sprawdza pliki, przygotowuje katalog przenośny oraz ZIP i uruchamia NSIS
++   z `setup.nsi`. Listę usuwanych plików generuje `manifest.py`. Sumy plików przekazanego
++   wydania zawiera `release/portable.sha256`. Własna kompilacja może różnić się metadanymi
++   i wynikiem optymalizacji.
++
++## Sumy SHA-256
++
++| Plik | SHA-256 |
++| --- | --- |
++| Oryginalna paczka 7z | `a7d742d47cb74082561c03fdd31fb527235b1b744311179fe026b8b892bb1f05` |
++| Oryginalny obraz AOT | `ab9de8a64128b99922f158582eeff17e4a802182e4fc912819b6b1f5d83b7bb6` |
++| Obraz AOT Shutdown Edition | `bc032097b282138b7888ae7452eff6331900b35f357dedda9c3e304dde21060a` |
++| Instalator EXE x64 | `6cae3fe0706cb6f4efe9236bcf01347acc5ed74691a1117fd40bb1dc4df451b2` |
++| Archiwum przenośne ZIP x64 | `7c1e43e401df81d5a4ba4d94c169e33f8dc5c10d3241c27283bd90d58e5269cc` |
++
++## Wyniki weryfikacji z 16 grudnia 2026 r.
++
++- 141 testów zakończonych powodzeniem w wybranych zestawach Flutter na Linux x64.
++  Zakres obejmuje standardowy Sleep Timer, raportowanie, sesje Plex, menu, ostrzeżenie i anulowanie.
++  Klient Plex wysłał żądanie `POST /:/timeline` do lokalnego serwera HTTP. Odpowiedź 503
++  nie uprawniała do wyłączenia. Po odpowiedzi 200 na ponowione żądanie postęp został potwierdzony.
++- 19 testów zakończonych powodzeniem w windowsowym `flutter_tester.exe` pod Wine.
++  Zestawy częściowo się pokrywają. Na Windows przetestowano dodatkowo ekran odtwarzacza,
++  powtórzony sygnał końca filmu, natychmiastowe autoodtwarzanie i oczekiwanie na spóźnione
++  potwierdzenie postępu. Testy ekranu używają kontrolowanego źródła sygnałów odtwarzacza
++  i odpowiedzi HTTP. Tych elementów testowych nie ma w obrazie aplikacji.
++- Instalacja z parametrem `/S` i deinstalacja zakończyły się kodem 0 pod Wine.
++  Wszystkie 111 plików aplikacji po instalacji miało takie same sumy SHA-256 jak wersja przenośna.
++  Powstał skrót w menu Start, a deinstalacja usunęła pliki programu i skrót.
++- Wydanie Release uruchomiono pod Wine w QEMU. Potwierdzono otwarcie bazy danych, pojawienie się okna
++  i pierwszą klatkę. Ekrany logowania oryginału i tej edycji miały identyczne piksele
++  w tej samej konfiguracji czcionek zastępczych i renderowania programowego.
++- Oddzielny test środowiska Windows wywołał funkcję odpowiedzialną za zamknięcie systemu.
++  Ślad utworzenia procesu potwierdza ścieżkę i argumenty `shutdown.exe /s /t 0`.
++  Implementacja tego polecenia w Wine nie wyłącza sprzętu. Nie sprawdzono fizycznego
++  wyłączenia urządzenia z Windows, akceleracji GPU ani odtwarzania z prywatnego serwera Plex.
+diff --git a/Shutdown-Edition.txt b/Shutdown-Edition.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a305e61187a71a208ee69c57dc68b60505c77d55
+--- /dev/null
++++ b/Shutdown-Edition.txt
+@@ -0,0 +1,61 @@
++﻿Plezy 2.26.0 Shutdown Edition
++Windows x64 • 16.12.2026 • prywatna modyfikacja wydania 2.26.0+160
++
++PL
++
++Przed pierwszym uruchomieniem zamknij inne kopie Plezy. Edycja korzysta ze
++standardowego profilu aplikacji. Instalator umieszcza pliki we własnym katalogu
++użytkownika. Wersję ZIP rozpakuj w całości i uruchom plezy.exe z tego katalogu.
++
++Otwórz film lub odcinek. Na górnym pasku obok zegara kliknij ikonę zasilania.
++Wybierz 15, 30, 60, 90 lub 120 minut albo zakończenie bieżącego materiału.
++Ponowne kliknięcie ikony pozwala zmienić ustawienie albo anulować wyłączenie.
++Bursztynowy licznik pokazuje pozostały czas. Przy zakończeniu filmu znak ≈
++oznacza szacunek zależny od pozycji i prędkości odtwarzania.
++
++Przy ustawieniu minut odliczanie obejmuje ostatnie 30 sekund wybranego czasu.
++W trybie końca filmu odliczanie zaczyna się po zakończeniu odtwarzania.
++Kolejny odcinek nie ruszy automatycznie. Jeśli Plezy pominie napisy końcowe,
++obowiązuje ten sam mechanizm końca materiału co w standardowym odtwarzaczu.
++
++Wyjście z odtwarzacza kasuje plan. Ręczna zmiana odcinka kasuje tryb końca
++materiału. Tryb minutowy może objąć kolejne odcinki w tej samej sesji.
++Standardowy Sleep Timer działa osobno. Funkcja dotyczy filmów i odcinków
++w odtwarzaczu Plezy. Transmisje na żywo i odtwarzacze zewnętrzne są poza jej
++zakresem.
++
++Możesz anulować wyłączenie także w oknie ostrzeżenia i podczas synchronizacji.
++Plezy zaczeka na potwierdzenie serwera. Bez niego, również w trybie offline,
++komputer pozostanie włączony. Jeśli Windows zatrzyma zamykanie z powodu
++niezapisanych dokumentów, Plezy nie wymusi zamknięcia programów.
++
++Aktualizacja z oficjalnego kanału nie zawiera tej modyfikacji.
++Kod i skrypty są w osobnym archiwum źródłowym Shutdown Edition.
++Licencja kodu GPL-3.0. Zasady korzystania z nazwy i logo opisuje TRADEMARKS.md.
++
++EN
++
++Close other copies of Plezy before launching. This personal build shares the
++standard user profile. The installer uses a separate per-user folder. For the
++portable edition, extract the entire ZIP and run plezy.exe.
++
++During movie or episode playback, click the power icon next to the clock.
++Choose a preset or the end of the current video. Click again to reschedule or
++cancel. The amber display shows time left. The ≈ estimate follows playback
++speed, pauses and seeking. The regular Sleep Timer works independently.
++
++The last 30 seconds of a preset are the warning period. For end-of-video mode,
++the warning starts at completion and the next episode will not auto-play.
++Skipping end credits uses Plezy’s standard completion rules. Closing the player
++cancels the plan. Changing items cancels end-of-video mode. Fixed timers can
++span episodes in the same player session. Live TV and external players are
++outside the scope of this feature.
++
++Cancel remains available while syncing. Without server confirmation, including
++offline playback, your computer stays on. Windows may block shutdown to protect
++unsaved documents. No application is forcibly closed by this feature.
++
++Upstream updates do not include this modification. The corresponding source is
++provided separately. See LICENSE and TRADEMARKS.md for licensing and branding.
++
++https://github.com/edde746/plezy/releases/tag/2.26.0
+diff --git a/lib/database/app_database.dart b/lib/database/app_database.dart
+index 9c01c760074e5affd354cf3b59043c339ce4d144..3dc39c5e656ae6ba4e5e65662072f03d8fc2a32e 100644
+--- a/lib/database/app_database.dart
++++ b/lib/database/app_database.dart
+@@ -94,7 +94,11 @@ class AppDatabase extends _$AppDatabase {
+     if (!await file.parent.exists()) {
+       await file.parent.create(recursive: true);
+     }
+-    if (databaseFile == null && !Platform.isAndroid && !Platform.isIOS && !await file.exists()) {
++    if (databaseFile == null &&
++        !Platform.isAndroid &&
++        !Platform.isIOS &&
++        !(Platform.isWindows && const bool.fromEnvironment('PLEZY_AUDIO_SYNC_EDITION')) &&
++        !await file.exists()) {
+       await migrateLegacyDesktopDatabase(target: file);
+     }
+ 
+diff --git a/lib/i18n/pc_shutdown_strings.dart b/lib/i18n/pc_shutdown_strings.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..2fb1f871da02307825a02ba3d19db78ef17cf7bc
+--- /dev/null
++++ b/lib/i18n/pc_shutdown_strings.dart
+@@ -0,0 +1,29 @@
++import 'strings.g.dart';
++
++/// Follow the app language, including manual language overrides.
++class ShutdownStrings {
++  const ShutdownStrings(this.polish);
++  final bool polish;
++  static ShutdownStrings get current => ShutdownStrings(LocaleSettings.currentLocale == AppLocale.pl);
++
++  String get title => polish ? 'Wyłącz komputer' : 'Shut down computer';
++  String get end => polish ? 'Po zakończeniu bieżącego filmu lub odcinka' : 'After the current movie or episode';
++  String get finish => polish ? 'Po zakończeniu' : 'At the end';
++  String get cancel => polish ? 'Anuluj wyłączenie' : 'Cancel shutdown';
++  String get cancelled => polish ? 'Anulowano wyłączenie komputera' : 'Computer shutdown cancelled';
++  String get close => polish ? 'Zamknij' : 'Close';
++  String get info => polish
++      ? 'Wyjście z odtwarzacza anuluje wyłączenie. Ostatnie 30 sekund możesz wykorzystać na anulowanie.'
++      : 'Leaving the player cancels shutdown. You can also cancel during the final 30 seconds.';
++  String get saving => polish ? 'Synchronizowanie postępu z serwerem…' : 'Syncing progress with the server…';
++  String get syncError => polish
++      ? 'Anulowano wyłączenie. Serwer nie potwierdził zapisu postępu oglądania.'
++      : 'Shutdown cancelled. The server did not confirm your viewing progress.';
++  String get failed => polish
++      ? 'Nie udało się wyłączyć komputera. Sprawdź uprawnienia w systemie Windows.'
++      : 'Unable to shut down the computer. Check your Windows permissions.';
++  String get notice => polish ? 'Zapisz otwarte dokumenty.' : 'Save your open documents.';
++  String inMinutes(int n) => polish ? 'Za $n min' : 'In $n min';
++  String timeLeft(String value) => polish ? 'Wyłączenie za $value' : 'Shutdown in $value';
++  String countdown(int n) => polish ? 'Komputer wyłączy się za $n s' : 'Computer will shut down in $n s';
++}
+diff --git a/lib/main.dart b/lib/main.dart
+index e7f141b7b935cafaf8ca6a0640baa258aaa5d944..10d4fee86a5c596b7c1b2d566c41a68d27950d3c 100644
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -82,6 +82,8 @@ import 'package:connectivity_plus/connectivity_plus.dart';
+ import 'services/jellyfin_api_cache.dart';
+ import 'services/plex_api_cache.dart';
+ import 'database/app_database.dart';
++import 'services/windows_profile_import.dart';
++import 'services/windows_audio_sync.dart';
+ import 'database/download_operations.dart';
+ import 'database/tvos_database_recovery_store.dart';
+ import 'screens/video_player_screen.dart';
+@@ -276,8 +278,12 @@ Future<void> _optionalGatePhase(
+ }
+ 
+ Future<_StartupDependencies> _initializeApplication() async {
++  await WindowsProfileImport.maybeImport();
+   final settings = await _gatePhase(StartupPhase.preferences, SettingsService.getInstance);
+   setLoggerLevel(settings.read(SettingsService.enableDebugLogging));
++  if (Platform.isWindows && const bool.fromEnvironment('PLEZY_AUDIO_SYNC_EDITION')) {
++    unawaited(WindowsAudioSync.instance.refresh());
++  }
+ 
+   if (_enableSentry) {
+     // Crash reporting is observability: it must never veto the launch it
+diff --git a/lib/screens/settings/audio_sync_profiles_screen.dart b/lib/screens/settings/audio_sync_profiles_screen.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..6e6169a8e3477b19d6fdb16b33cd597a6c7bf6a0
+--- /dev/null
++++ b/lib/screens/settings/audio_sync_profiles_screen.dart
+@@ -0,0 +1,225 @@
++import 'dart:async';
++
++import 'package:flutter/material.dart';
++
++import '../../services/windows_audio_sync.dart';
++import '../../widgets/settings_page.dart';
++
++class AudioSyncProfilesScreen extends StatefulWidget {
++  const AudioSyncProfilesScreen({super.key});
++
++  @override
++  State<AudioSyncProfilesScreen> createState() => _AudioSyncProfilesScreenState();
++}
++
++class _AudioSyncProfilesScreenState extends State<AudioSyncProfilesScreen> {
++  late final WindowsAudioSync _service = WindowsAudioSync.instance;
++  Timer? _timer;
++  bool get _polish => Localizations.localeOf(context).languageCode == 'pl';
++  String tr(String en, String pl) => _polish ? pl : en;
++
++  @override
++  void initState() {
++    super.initState();
++    unawaited(_service.refresh());
++    _timer = Timer.periodic(const Duration(seconds: 2), (_) => unawaited(_service.refresh()));
++  }
++
++  @override
++  void dispose() {
++    _timer?.cancel();
++    super.dispose();
++  }
++
++  Future<void> _save(Future<void> action) async {
++    try {
++      await action;
++    } catch (_) {
++      if (mounted)
++        ScaffoldMessenger.of(context).showSnackBar(
++          SnackBar(
++            content: Text(
++              tr('Could not save the profile. Try again.', 'Nie udało się zapisać profilu. Spróbuj ponownie.'),
++            ),
++          ),
++        );
++    }
++  }
++
++  String _format(int ms) => '${ms > 0 ? "+" : ""}$ms ms';
++
++  @override
++  Widget build(BuildContext context) {
++    return ListenableBuilder(
++      listenable: _service,
++      builder: (context, _) {
++        final connected = {for (final e in _service.endpoints) e.id: e.name};
++        final devices = {
++          ..._service.profiles.map((id, p) => MapEntry(id, p.name)),
++          ...connected,
++          if (_service.active case final e?) e.id: e.name,
++        };
++        return SettingsPage(
++          title: Text(tr('Audio synchronization', 'Synchronizacja audio')),
++          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
++          children: [
++            SwitchListTile(
++              contentPadding: EdgeInsets.zero,
++              title: Text(tr('Per-device audio sync', 'Osobna synchronizacja dla urządzeń')),
++              subtitle: Text(
++                tr(
++                  'Apply the saved delay automatically when the audio output changes.',
++                  'Automatycznie stosuj zapisane opóźnienie po zmianie wyjścia audio.',
++                ),
++              ),
++              value: _service.enabled,
++              onChanged: (value) => unawaited(_save(_service.setEnabled(value))),
++            ),
++            const SizedBox(height: 12),
++            Card(
++              child: Padding(
++                padding: const EdgeInsets.all(18),
++                child: Column(
++                  crossAxisAlignment: CrossAxisAlignment.start,
++                  children: [
++                    Text(
++                      tr('Current output device', 'Aktualne urządzenie wyjściowe'),
++                      style: Theme.of(context).textTheme.labelLarge,
++                    ),
++                    const SizedBox(height: 6),
++                    Text(
++                      _service.active?.name ?? tr('Unknown / no audio device', 'Nieznane / brak urządzenia'),
++                      style: Theme.of(context).textTheme.titleLarge,
++                    ),
++                    const SizedBox(height: 12),
++                    Text(
++                      _service.enabled && _service.available
++                          ? _format(_service.appliedTargetMs)
++                          : tr('Automatic sync disabled', 'Automatyczna synchronizacja wyłączona'),
++                      style: Theme.of(context).textTheme.headlineSmall,
++                    ),
++                    if (_service.error != null) ...[
++                      const SizedBox(height: 6),
++                      Text(_service.error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
++                    ],
++                  ],
++                ),
++              ),
++            ),
++            const SizedBox(height: 20),
++            Text(tr('Device profiles', 'Profile urządzeń'), style: Theme.of(context).textTheme.titleMedium),
++            const SizedBox(height: 8),
++            for (final entry in devices.entries)
++              _profile(
++                entry.key,
++                entry.value,
++                active: _service.activeId == entry.key,
++                connected: connected.containsKey(entry.key),
++              ),
++            _profile(
++              '',
++              tr('Default / unknown devices', 'Domyślne / nieznane urządzenia'),
++              active: _service.activeId.isEmpty,
++              connected: true,
++            ),
++            const SizedBox(height: 12),
++            Text(
++              tr(
++                'Negative values delay the picture. Positive values delay the audio. Saved profiles override the normal audio sync scope while enabled; subtitles are unaffected.',
++                'Wartości ujemne opóźniają obraz, dodatnie dźwięk. Po włączeniu profile zastępują standardowy zakres zapisu synchronizacji audio; napisy pozostają bez zmian.',
++              ),
++              style: Theme.of(context).textTheme.bodySmall,
++            ),
++            const SizedBox(height: 20),
++          ],
++        );
++      },
++    );
++  }
++
++  Widget _profile(String id, String name, {required bool active, required bool connected}) {
++    final ms = _service.msFor(id);
++    final saved = id.isEmpty || _service.profiles.containsKey(id);
++    return Card(
++      child: Padding(
++        padding: const EdgeInsets.all(12),
++        child: Column(
++          crossAxisAlignment: CrossAxisAlignment.start,
++          children: [
++            Row(
++              children: [
++                Icon(id.isEmpty ? Icons.tune : Icons.speaker),
++                const SizedBox(width: 10),
++                Expanded(
++                  child: Column(
++                    crossAxisAlignment: CrossAxisAlignment.start,
++                    children: [
++                      Text(name, style: Theme.of(context).textTheme.titleSmall),
++                      Text(
++                        active
++                            ? tr('Active device', 'Aktywne urządzenie')
++                            : !connected
++                            ? tr('Disconnected', 'Odłączone')
++                            : !saved
++                            ? tr('Using default', 'Używa domyślnego')
++                            : tr('Saved profile', 'Zapisany profil'),
++                        style: Theme.of(context).textTheme.bodySmall,
++                      ),
++                    ],
++                  ),
++                ),
++                TextButton(onPressed: () => _edit(id, name, ms), child: Text(_format(ms))),
++                if (id.isNotEmpty && saved)
++                  IconButton(
++                    tooltip: tr('Forget profile', 'Usuń profil'),
++                    onPressed: () => unawaited(_save(_service.remove(id))),
++                    icon: const Icon(Icons.delete_outline),
++                  ),
++              ],
++            ),
++            Slider(
++              min: -500,
++              max: 500,
++              divisions: 100,
++              label: _format(ms),
++              value: ms.clamp(-500, 500).toDouble(),
++              onChanged: _service.enabled || id.isEmpty
++                  ? (value) => unawaited(_save(_service.save(id, value.round(), name: name)))
++                  : null,
++            ),
++          ],
++        ),
++      ),
++    );
++  }
++
++  Future<void> _edit(String id, String name, int ms) async {
++    final controller = TextEditingController(text: '$ms');
++    final value = await showDialog<int>(
++      context: context,
++      builder: (context) => AlertDialog(
++        title: Text(name),
++        content: TextField(
++          controller: controller,
++          autofocus: true,
++          keyboardType: const TextInputType.numberWithOptions(signed: true),
++          decoration: InputDecoration(labelText: tr('Delay (ms)', 'Opóźnienie (ms)'), helperText: '−10000 … +10000'),
++        ),
++        actions: [
++          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel', 'Anuluj'))),
++          FilledButton(
++            onPressed: () {
++              final parsed = int.tryParse(controller.text.trim());
++              if (parsed != null && parsed >= WindowsAudioSync.minMs && parsed <= WindowsAudioSync.maxMs) {
++                Navigator.pop(context, parsed);
++              }
++            },
++            child: Text(tr('Save', 'Zapisz')),
++          ),
++        ],
++      ),
++    );
++    controller.dispose();
++    if (value != null && mounted) await _save(_service.save(id, value, name: name));
++  }
++}
+diff --git a/lib/screens/settings/playback_settings_screen.dart b/lib/screens/settings/playback_settings_screen.dart
+index aebc8042a3136ab07bf68b403fe029f504b8499e..f6ca7fe95dc823a4777257c212bbbac1292f3d2d 100644
+--- a/lib/screens/settings/playback_settings_screen.dart
++++ b/lib/screens/settings/playback_settings_screen.dart
+@@ -19,6 +19,7 @@ import '../../widgets/settings_builder.dart';
+ import '../../widgets/settings_page.dart';
+ import '../../widgets/settings_section.dart';
+ import 'external_player_screen.dart';
++import 'audio_sync_profiles_screen.dart';
+ import 'mpv_config_screen.dart';
+ import 'settings_utils.dart';
+ import 'subtitle_styling_screen.dart';
+@@ -105,6 +106,17 @@ class PlaybackSettingsScreen extends StatelessWidget {
+               children: [
+                 if (PlatformDetector.supportsAudioPassthrough()) _audioPassthroughTile(),
+                 _audioChannelLimitTile(exoActive: exoActive),
++                if (Platform.isWindows && const bool.fromEnvironment('PLEZY_AUDIO_SYNC_EDITION'))
++                  SettingNavigationTile(
++                    icon: Symbols.sync_rounded,
++                    title: Localizations.localeOf(context).languageCode == 'pl'
++                        ? 'Synchronizacja audio'
++                        : 'Audio synchronization',
++                    subtitle: Localizations.localeOf(context).languageCode == 'pl'
++                        ? 'Profile dla urządzeń wyjściowych'
++                        : 'Per-device audio delay profiles',
++                    destinationBuilder: (_) => const AudioSyncProfilesScreen(),
++                  ),
+                 // Only a stereo fold mixes the center away; any fold can clip.
+                 if (channelLimit == AudioChannelLimit.stereo) _downmixCenterBoostTile(),
+                 if (channelLimit != AudioChannelLimit.original) _downmixNormalizeTile(),
+diff --git a/lib/screens/video_player/parts/episode_navigation.dart b/lib/screens/video_player/parts/episode_navigation.dart
+index 6224cb2d2f02202d0303e5357dfb6f57ffe2c4ea..beea03c543376df0bd372a63354db386679bccc4 100644
+--- a/lib/screens/video_player/parts/episode_navigation.dart
++++ b/lib/screens/video_player/parts/episode_navigation.dart
+@@ -45,6 +45,7 @@ extension _VideoPlayerEpisodeNavigationMethods on VideoPlayerScreenState {
+   Future<void> _navigateToPreviousItem() => widget.isLive ? _switchLiveChannel(-1) : _restartOrPlayPrevious();
+ 
+   Future<void> _playNext() async {
++    if (_pcShutdown?.warning == true) return;
+     if (!_canNavigateMediaItems()) return;
+     if (!mounted) return;
+     if (_episode.next == null || _episode.isLoadingNext) return;
+diff --git a/lib/screens/video_player/parts/pc_shutdown.dart b/lib/screens/video_player/parts/pc_shutdown.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..fb11511c44c2f0c097f3374475b552a90e085189
+--- /dev/null
++++ b/lib/screens/video_player/parts/pc_shutdown.dart
+@@ -0,0 +1,72 @@
++part of '../../video_player_screen.dart';
++
++extension _PcShutdownPlayback on VideoPlayerScreenState {
++  Future<void> _showShutdownWarning() async {
++    final plan = _pcShutdown;
++    final current = player;
++    final tracker = _progressTracker;
++    if (plan == null || !plan.warning) return;
++
++    bool valid() =>
++        mounted &&
++        !_shuttingDown &&
++        plan.warning &&
++        current != null &&
++        !current.disposed &&
++        player == current &&
++        tracker == _progressTracker &&
++        _transitionGate.transition == PlaybackTransition.idle &&
++        !_hasFatalPlaybackError;
++
++    var flushed = false;
++    try {
++      if (!valid() || current == null) return;
++      _episode.autoPlayTimer?.cancel();
++      if (_episode.showPlayNextDialog) {
++        _unfocusPlayNextPrompt();
++        _setPlayerState(() => _episode.showPlayNextDialog = false);
++      }
++      final sheet = OverlaySheetController.maybeOf(_sheetContext);
++      if (sheet != null && sheet.isOpen) sheet.close();
++      if (PipService().isPipActive.value) await PipService.exit();
++      if (!valid()) return;
++      await windowManager.show();
++      await windowManager.focus();
++      if (!mounted || !valid()) return;
++      await showDialog<bool>(
++        context: context,
++        barrierDismissible: false,
++        builder: (_) => PcShutdownWarning(
++          isValid: valid,
++          saveProgress: () async {
++            if (!valid() || tracker == null || !_firstFrame.rendered) return false;
++            if (current.state.isActive) await _pauseWithPlaybackIntent(current);
++            if (!valid()) return false;
++            final state = current.state;
++            if (state.duration <= Duration.zero) return false;
++            final position = state.completed || _episode.completionLatch.triggered ? state.duration : state.position;
++            flushed = true;
++            await tracker.sendStoppedProgressOnce(positionOverride: position);
++            if (valid() && !tracker.isOffline && !tracker.stoppedReportDelivered) {
++              await tracker.sendProgress('stopped', positionOverride: position, durationOverride: state.duration);
++            }
++            if (!valid() || !tracker.shutdownProgressConfirmed || current.state.isActive) return false;
++            if (await windowManager.isMinimized() || !await windowManager.isVisible()) return false;
++            return valid() && !current.state.isActive;
++          },
++          request: requestWindowsShutdown,
++        ),
++      );
++    } catch (e, st) {
++      appLogger.w('Could not present shutdown warning', error: e, stackTrace: st);
++      if (mounted && !_shuttingDown) showGlobalErrorSnackBar(ShutdownStrings.current.failed);
++    } finally {
++      plan.cancel();
++      // Windows can veto a shutdown (e.g. unsaved documents). Keep a
++      // surviving player usable after either a cancellation or a veto.
++      if (mounted && !_shuttingDown && tracker == _progressTracker && (flushed || _episode.completionLatch.triggered)) {
++        tracker?.resumeAfterStoppedReport();
++      }
++    }
++  }
++}
+diff --git a/lib/screens/video_player/parts/playback_prompts.dart b/lib/screens/video_player/parts/playback_prompts.dart
+index 647f9d1eb43ec1988de67d095653b64092500b99..03ca0cea3798371dcc397ff218a41623b5dc2827 100644
+--- a/lib/screens/video_player/parts/playback_prompts.dart
++++ b/lib/screens/video_player/parts/playback_prompts.dart
+@@ -51,6 +51,15 @@ extension _VideoPlayerPlaybackPromptMethods on VideoPlayerScreenState {
+       unawaited(_updateAutoPipState(isPlaying: false));
+     }
+ 
++    // Check before all adjacency, PiP, instant autoplay and route exit paths.
++    // The independently armed sleep timer still receives its normal EOF.
++    if (_pcShutdown?.handleEnd() == true) {
++      _episode.completionLatch.latch();
++      SleepTimerService().notifyVideoCompleted();
++      _logVideoCompleted('pcShutdown');
++      return;
++    }
++
+     // End-of-video sleep timer takes precedence over autoplay / next-episode
+     // dialogs: the user explicitly asked to stop after this item.
+     final sleepTimerService = SleepTimerService();
+@@ -115,6 +124,7 @@ extension _VideoPlayerPlaybackPromptMethods on VideoPlayerScreenState {
+ 
+       final settings = await SettingsService.getInstance();
+       if (!mounted) return;
++      if (_pcShutdown?.warning == true) return;
+       final autoPlayEnabled = !serverStopped && settings.read(SettingsService.autoPlayNextEpisode);
+       final countdownSeconds = settings.read(SettingsService.playNextCountdown);
+ 
+@@ -145,6 +155,12 @@ extension _VideoPlayerPlaybackPromptMethods on VideoPlayerScreenState {
+         _startAutoPlayTimer();
+       }
+     } else if (navigationAction == CompletionNavigationAction.exit && !_episode.completionLatch.triggered) {
++      // A fixed timer can outlast the last video in the queue. Keep its
++      // owner alive at EOF so the warning and Cancel button remain available.
++      if (_pcShutdown?.active == true) {
++        _episode.completionLatch.latch();
++        return;
++      }
+       _logVideoCompleted('action=exit');
+       _episode.completionLatch.latch();
+       unawaited(_handleBackButton());
+diff --git a/lib/screens/video_player/parts/playback_reload.dart b/lib/screens/video_player/parts/playback_reload.dart
+index ec554f77b8b86b42c4a63a64ff033c61daa712b8..a7e450f79cc20dbfeaf428c541d3e5813dcb84ff 100644
+--- a/lib/screens/video_player/parts/playback_reload.dart
++++ b/lib/screens/video_player/parts/playback_reload.dart
+@@ -548,6 +548,7 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
+         // Eager identity-only: the loading UI shows the new title immediately,
+         // while the selection/source state flips with the session commit at
+         // the open boundary. Keep these writes inside the rollback boundary.
++        if (isItemChange && _pcShutdown?.atEnd == true) _pcShutdown?.cancel();
+         _currentMetadata = metadata;
+         VideoPlayerScreenState._activeRouteGuard.update(this, targetLaunchIdentity);
+         _unfocusPlayNextPrompt();
+diff --git a/lib/screens/video_player_screen.dart b/lib/screens/video_player_screen.dart
+index 6259e2f824d55468fbe8f84e85aa6dcf899447ee..0cac4e2856cdc0c73092c6464389e9562a127528 100644
+--- a/lib/screens/video_player_screen.dart
++++ b/lib/screens/video_player_screen.dart
+@@ -74,6 +74,10 @@ import '../services/preferred_audio_device.dart';
+ import '../services/scoped_player_prefs.dart';
+ import '../services/settings_service.dart';
+ import '../services/sleep_timer_service.dart';
++import '../services/pc_shutdown.dart';
++import '../i18n/pc_shutdown_strings.dart';
++import '../widgets/video_controls/widgets/pc_shutdown_controls.dart';
++import 'package:window_manager/window_manager.dart' show windowManager;
+ import '../services/subtitle_preference.dart';
+ import '../services/track_manager.dart';
+ import '../services/track_selection_service.dart';
+@@ -146,6 +150,7 @@ part 'video_player/parts/live_tv.dart';
+ part 'video_player/parts/pip.dart';
+ part 'video_player/parts/playback_open.dart';
+ part 'video_player/parts/playback_prompts.dart';
++part 'video_player/parts/pc_shutdown.dart';
+ part 'video_player/parts/playback_reload.dart';
+ part 'video_player/parts/playback_services.dart';
+ part 'video_player/parts/playback_start.dart';
+@@ -816,6 +821,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
+   final List<StreamSubscription<dynamic>> _mediaControlSubscriptions = [];
+   StreamSubscription<AppleTvRemotePlayPauseAction>? _appleTvPlayPauseSubscription;
+   TrackManager? _trackManager;
++  PcShutdown? _pcShutdown;
+   StreamSubscription<void>? _sleepTimerSubscription;
+   bool _isHandlingBack = false;
+ 
+@@ -1394,6 +1400,9 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
+       stopAndExit: _stopVideoAndExit,
+       playerState: () => player?.state,
+     );
++    if (Platform.isWindows && !widget.isLive) {
++      _pcShutdown = PcShutdown(onWarning: () => unawaited(_showShutdownWarning()));
++    }
+     SleepTimerService().bindPlayback(
+       owner: this,
+       onComplete: () {
+@@ -1710,6 +1719,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
+   }
+ 
+   Future<void> _disposePlayerInitializationAttempt(Player attemptPlayer) async {
++    PlayerSyncOffsets.of(attemptPlayer).stopWindowsDeviceSync();
+     if (!mounted || _shuttingDown) {
+       // The route's teardown owns collaborators now. A late initializer may
+       // only retire its captured native owner, never clear successor services.
+@@ -2195,6 +2205,15 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
+         }
+       }
+ 
++      if (Platform.isWindows && _isPlayerInitializationCurrent(generation)) {
++        try {
++          await PlayerSyncOffsets.of(currentPlayer).startWindowsDeviceSync();
++        } catch (e, st) {
++          appLogger.w("Device audio synchronization unavailable; playback continues", error: e, stackTrace: st);
++          PlayerSyncOffsets.of(currentPlayer).stopWindowsDeviceSync();
++        }
++      }
++
+       final maxVolume = settingsService.read(SettingsService.maxVolume);
+       try {
+         await currentPlayer.setProperty('volume-max', maxVolume.toString());
+@@ -2456,6 +2475,8 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
+ 
+   @override
+   void dispose() {
++    _pcShutdown?.dispose();
++    _pcShutdown = null;
+     PlaybackCoordinator.instance.unregisterVideoSession(
+       _shutdownVideo,
+       retirement: () async {
+@@ -2613,6 +2634,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
+     final playerToDispose = player;
+     player = null;
+     if (playerToDispose != null) {
++      PlayerSyncOffsets.of(playerToDispose).stopWindowsDeviceSync();
+       // Keep the native display mode (tvOS HDMI criteria) across a
+       // player→player handoff; the replacement screen primes its own.
+       // Not before the room's commands on it have finished (SDK.md §11.2).
+@@ -2968,6 +2990,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
+     // No await until producers and all source-operation gates are closed.
+     // Shared by accepted route exit and app shutdown, not resumable suspension.
+     _isExiting.value = true;
++    _pcShutdown?.cancel();
+     _playbackIntentShouldPlay = false;
+     // While the receipt can still tell this session apart from a replaced
+     // one: the generation bump below would read as a replacement.
+@@ -3142,7 +3165,11 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
+             if (playbackFailure != null) {
+               return _buildPlaybackFailure(playbackFailure, onRetry: _playbackFailureRetry!);
+             }
+-            if (_isPlayerInitialized && player != null) return _buildVideoPlayer(sheetContext);
++            if (_isPlayerInitialized && player != null) {
++              final video = _buildVideoPlayer(sheetContext);
++              final plan = _pcShutdown;
++              return plan == null ? video : ChangeNotifierProvider<PcShutdown>.value(value: plan, child: video);
++            }
+             final initializationError = _playerInitializationError;
+             if (initializationError != null) {
+               return _buildPlaybackFailure(initializationError, onRetry: _retryPlayerInitialization);
+diff --git a/lib/services/audio_sync_route.dart b/lib/services/audio_sync_route.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..8a597f747f5a9be0733cc888b0b75a0854f56503
+--- /dev/null
++++ b/lib/services/audio_sync_route.dart
+@@ -0,0 +1,38 @@
++class AudioSyncEndpoint {
++  const AudioSyncEndpoint(this.id, this.name, {this.activeSession = false});
++  final String id;
++  final String name;
++  final bool activeSession;
++}
++
++class AudioSyncProfile {
++  const AudioSyncProfile(this.name, this.ms);
++  final String name;
++  final int ms;
++}
++
++/// Prefer an explicitly selected WASAPI endpoint, then a unique active session
++/// of this process (Windows per-app mixer routing), then the OS default.
++AudioSyncEndpoint? resolveAudioSyncEndpoint(
++  List<AudioSyncEndpoint> endpoints,
++  String defaultId,
++  String explicitName,
++  String explicitDescription,
++) {
++  if (explicitName.isNotEmpty && explicitName != 'auto') {
++    final id = explicitName.replaceFirst(RegExp(r'^wasapi/', caseSensitive: false), '').toLowerCase();
++    for (final device in endpoints) {
++      final full = device.id.toLowerCase();
++      if (full == id || full.endsWith('.$id')) return device;
++    }
++  }
++  final active = endpoints.where((d) => d.activeSession).toList();
++  if (active.length == 1) return active.single;
++  if (explicitName.isNotEmpty && explicitName != 'auto') {
++    return AudioSyncEndpoint('mpv:${explicitName}', explicitDescription.isEmpty ? explicitName : explicitDescription);
++  }
++  for (final device in endpoints) {
++    if (device.id == defaultId) return device;
++  }
++  return null;
++}
+diff --git a/lib/services/pc_shutdown.dart b/lib/services/pc_shutdown.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf501b32c6fa3012522a633fbcfb93f32d07c94d
+--- /dev/null
++++ b/lib/services/pc_shutdown.dart
+@@ -0,0 +1,90 @@
++import 'dart:async';
++import 'dart:io';
++import 'package:flutter/foundation.dart';
++import 'sleep_timer_service.dart';
++
++/// Owned by one Windows video route. No preferences, global timer or OS
++/// shutdown request survive cancellation, replacement or route disposal.
++class PcShutdown extends ChangeNotifier {
++  PcShutdown({required this.onWarning, DateTime Function()? now}) : _clock = SleepTimerService.oneShot(now: now) {
++    _clock.bindPlayback(owner: this, onComplete: _warn);
++    _clock.addListener(_refresh);
++  }
++
++  static const minutes = [15, 30, 60, 90, 120];
++  static const warningTime = Duration(seconds: 30);
++  final SleepTimerService _clock;
++  final VoidCallback onWarning;
++  int? _minutes;
++  bool _warning = false;
++  bool _disposed = false;
++  Timer? _endTick;
++
++  int? get selectedMinutes => _minutes;
++  bool get atEnd => _clock.isEndOfVideoMode;
++  bool get warning => _warning;
++  bool get active => _clock.isActive || _warning;
++  Duration? get remaining => _clock.remainingTime == null ? null : _clock.remainingTime! + warningTime;
++
++  void _refresh() {
++    if (!_disposed) notifyListeners();
++  }
++
++  void schedule(int value) {
++    if (_warning || _disposed || !minutes.contains(value)) return;
++    _endTick?.cancel();
++    _minutes = value;
++    _clock.startTimer(Duration(minutes: value) - warningTime);
++  }
++
++  void afterVideo() {
++    if (_warning || _disposed) return;
++    _minutes = null;
++    _clock.armEndOfVideo();
++    _endTick?.cancel();
++    _endTick = Timer.periodic(const Duration(seconds: 1), (_) => _refresh());
++  }
++
++  bool handleEnd() {
++    if (_disposed) return false;
++    if (atEnd) _clock.notifyVideoCompleted();
++    return _warning;
++  }
++
++  void _warn() {
++    if (_disposed || _warning) return;
++    _endTick?.cancel();
++    _warning = true;
++    _refresh();
++    onWarning();
++  }
++
++  void cancel() {
++    if (_disposed) return;
++    _endTick?.cancel();
++    _minutes = null;
++    _warning = false;
++    _clock.cancelTimer();
++    _refresh();
++  }
++
++  @override
++  void dispose() {
++    _disposed = true;
++    _warning = false;
++    _endTick?.cancel();
++    _clock.removeListener(_refresh);
++    _clock.dispose();
++    super.dispose();
++  }
++}
++
++/// A non-zero Windows timeout would imply /f. All waiting is in Flutter.
++/// Use an absolute OS path, without a command shell or any media-derived input.
++Future<void> requestWindowsShutdown() async {
++  if (!Platform.isWindows) throw UnsupportedError('Windows only');
++  final root = Platform.environment['SystemRoot'];
++  if (root == null || root.isEmpty) throw StateError('Missing SystemRoot');
++  final result = await Process.run('$root\\System32\\shutdown.exe', const ['/s', '/t', '0'], runInShell: false);
++  if (result.exitCode != 0) throw StateError('Windows shutdown exit code ${result.exitCode}');
++}
+diff --git a/lib/services/playback_progress_tracker.dart b/lib/services/playback_progress_tracker.dart
+index b3263adb76f7f2eb17dc76a20b2c029d324804ca..42905878382c1257055b6f3f2b1cf42af245d886 100644
+--- a/lib/services/playback_progress_tracker.dart
++++ b/lib/services/playback_progress_tracker.dart
+@@ -341,6 +341,11 @@ class PlaybackProgressTracker {
+   /// Offline trackers have no backend session and report `true`.
+   bool get stoppedReportDelivered => _reportSession?.isStopped ?? true;
+ 
++  /// A queued offline write, a swallowed transport error or an unsettled
++  /// explicit watch mark is not sufficient to authorize a system shutdown.
++  bool get shutdownProgressConfirmed =>
++      !isOffline && stoppedReportDelivered && _stoppedProgressServerAcknowledged && (!_scrobbled || _serverMarkSettled);
++
+   /// The server ended this item's session and no viewer action has resumed
+   /// it since. Playback may still be draining its buffer; callers must not
+   /// start anything on the viewer's behalf from here — no auto-advance to the
+diff --git a/lib/services/player_sync_offsets.dart b/lib/services/player_sync_offsets.dart
+index 69082b446a7cdbcd964f2b18bbdc15029c1a4513..7faeac74f85c208e6974098909bb349bba566c4a 100644
+--- a/lib/services/player_sync_offsets.dart
++++ b/lib/services/player_sync_offsets.dart
+@@ -1,19 +1,15 @@
++import 'dart:async';
++import 'dart:io';
++
+ import 'package:flutter/foundation.dart';
+ 
+ import '../media/media_item.dart';
+ import '../mpv/mpv.dart';
++import '../utils/app_logger.dart';
+ import 'scoped_player_prefs.dart';
++import 'windows_audio_sync.dart';
+ 
+-/// The audio and subtitle sync offsets one video [Player] is applying, in
+-/// milliseconds.
+-///
+-/// Both backends keep `audio-delay`/`sub-delay` across an in-place item swap,
+-/// so the native value outlives the item it was tuned for — and under the
+-/// "Don't save" scope it is stored nowhere else. This record, not the stored
+-/// pref, is what the player UI shows and what an item change compares against.
+-///
+-/// Attached to the player instance: a new player starts with no delay, and
+-/// the record goes away with the player.
++/// Tracks native offsets and serializes automatic and manual Windows writes.
+ final class PlayerSyncOffsets extends ChangeNotifier {
+   PlayerSyncOffsets._(this._player);
+ 
+@@ -27,21 +23,134 @@ final class PlayerSyncOffsets extends ChangeNotifier {
+   final Player _player;
+   int _audioMs = 0;
+   int _subtitleMs = 0;
++  MediaItem? _item;
++  WindowsAudioSync? _devices;
++  StreamSubscription<AudioDevice>? _deviceChanges;
++  Timer? _routeCheck;
++  Future<void> _audioTail = Future.value();
++  bool _stopped = false;
++  bool _wasEnabled = false;
++  int _intent = 0;
+ 
+   int get audioMs => _audioMs;
+   int get subtitleMs => _subtitleMs;
++  bool get windowsDeviceSyncAttached => _devices != null && !_stopped;
++  bool get deviceProfilesEnabled => _devices?.enabled == true && _devices?.available == true;
+ 
+-  /// Make the player apply [item]'s scope-resolved offsets.
+-  ///
+-  /// Every item starts from its own resolved value, so a change made under
+-  /// "Don't save" stays with the item it was made on instead of following the
+-  /// player into the next episode (#2449). An offset the player already
+-  /// applies is not rewritten.
+   Future<void> applyFor(MediaItem item) async {
+-    await _apply(audioProperty, ScopedPlayerPrefs.resolve(ScopedPlayerPrefs.audioSyncOffset, item));
++    _item = item;
++    if (_devices == null) {
++      await _apply(audioProperty, ScopedPlayerPrefs.resolve(ScopedPlayerPrefs.audioSyncOffset, item));
++    } else {
++      await _queueAudio(_target());
++    }
+     await _apply(subtitleProperty, ScopedPlayerPrefs.resolve(ScopedPlayerPrefs.subtitleSyncOffset, item));
+   }
+ 
++  /// Called after preferred output and custom mpv.conf were applied.
++  Future<void> startWindowsDeviceSync() async {
++    if (!Platform.isWindows || !const bool.fromEnvironment('PLEZY_AUDIO_SYNC_EDITION') || _stopped || _devices != null)
++      return;
++    try {
++      final native = await _player.getProperty(audioProperty);
++      final seconds = double.tryParse(native ?? "");
++      if (seconds != null && seconds.isFinite) recordApplied(audioProperty, (seconds * 1000).round());
++    } catch (e) {
++      appLogger.d("Could not read initial native audio delay", error: e);
++    }
++    if (_stopped) return;
++    final service = _devices = WindowsAudioSync.instance;
++    service.addListener(_onDeviceState);
++    service.attach(this, _player.state.audioDevice);
++    _deviceChanges = _player.streams.audioDevice.listen((device) => service.selectExplicit(this, device));
++    await service.refresh();
++    if (_stopped) return;
++    // The device observer on mpv fires for explicit selections. A light
++    // reconciliation during the video also covers per-app mixer changes
++    // without an OS default-device event, and retries transient failures.
++    _routeCheck = Timer.periodic(const Duration(seconds: 2), (_) {
++      if (_stopped || _player.disposed) {
++        stopWindowsDeviceSync();
++      } else if (service.enabled) {
++        unawaited(
++          service.refresh().then((_) {
++            if (!_stopped) _onDeviceState();
++          }),
++        );
++      }
++    });
++    if (deviceProfilesEnabled) {
++      _wasEnabled = true;
++      try {
++        await _queueAudio(_target(), force: true);
++      } catch (e, st) {
++        appLogger.w("Initial device audio delay failed; playback continues", error: e, stackTrace: st);
++      }
++    }
++  }
++
++  void stopWindowsDeviceSync() {
++    _stopped = true;
++    ++_intent;
++    _devices?.removeListener(_onDeviceState);
++    _devices?.detach(this);
++    _devices = null;
++    _routeCheck?.cancel();
++    _routeCheck = null;
++    unawaited(_deviceChanges?.cancel());
++    _deviceChanges = null;
++  }
++
++  int _target() {
++    final service = _devices;
++    if (deviceProfilesEnabled && service != null) return service.appliedTargetMs;
++    final item = _item;
++    return item == null ? 0 : ScopedPlayerPrefs.resolve(ScopedPlayerPrefs.audioSyncOffset, item);
++  }
++
++  void _onDeviceState() {
++    if (_stopped || _player.disposed) return;
++    final enabled = deviceProfilesEnabled;
++    if (!enabled && !_wasEnabled) return;
++    _wasEnabled = enabled;
++    unawaited(
++      _queueAudio(_target()).catchError((Object error, StackTrace stack) {
++        appLogger.w('Could not apply audio device offset', error: error, stackTrace: stack);
++      }),
++    );
++  }
++
++  Future<void> _queueAudio(int ms, {bool force = false}) {
++    final intent = ++_intent;
++    final next = _audioTail.then((_) async {
++      if (_stopped || _player.disposed || intent != _intent) return;
++      if (!force && ms == _audioMs) return;
++      await _player.setProperty(audioProperty, (ms / 1000.0).toString());
++      if (!_stopped) {
++        recordApplied(audioProperty, ms);
++        appLogger.d('Applied audio sync offset: ${ms}ms');
++      }
++    });
++    _audioTail = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
++    return next;
++  }
++
++  /// The ID is captured at the moment the user moves the slider, not after
++  /// awaiting the native call. A late write can never alter the new device.
++  Future<void> saveDeviceOffset(String id, int ms, {String? name}) async {
++    final service = _devices;
++    if (service == null || !service.enabled || _stopped) return;
++    await service.save(id, ms, name: name);
++    if (!_stopped && id == service.activeId) await _queueAudio(_target());
++  }
++
++  Future<void> applyManualAudioOffset(int ms, Future<void> Function(int) persist) async {
++    if (_stopped) return;
++    if (!deviceProfilesEnabled) await _queueAudio(ms);
++    await persist(ms);
++    if (!_stopped && deviceProfilesEnabled) await _queueAudio(_target());
++  }
++
+   Future<void> _apply(String property, int offsetMs) async {
+     final applied = property == audioProperty ? _audioMs : _subtitleMs;
+     if (offsetMs == applied) return;
+@@ -49,7 +158,6 @@ final class PlayerSyncOffsets extends ChangeNotifier {
+     recordApplied(property, offsetMs);
+   }
+ 
+-  /// Record an offset the caller has already written to the player.
+   void recordApplied(String property, int offsetMs) {
+     switch (property) {
+       case audioProperty:
+diff --git a/lib/services/settings_service.dart b/lib/services/settings_service.dart
+index 11a409072feba7cc5481b45531b4948961070021..12dfa5d68c6b4b3b2a2461ab80f477395a8c13d1 100644
+--- a/lib/services/settings_service.dart
++++ b/lib/services/settings_service.dart
+@@ -661,6 +661,7 @@ class SettingsService extends BaseSharedPreferencesService {
+   static const groupLibrariesByServer = BoolPref('group_libraries_by_server', defaultValue: true);
+   static const sleepTimerDuration = IntPref('sleep_timer_duration', defaultValue: 30);
+   static const audioSyncOffset = IntPref('audio_sync_offset');
++  static const windowsAudioSyncProfiles = StringPref('windows_audio_sync_profiles', defaultValue: '{}');
+   static const subtitleSyncOffset = IntPref('subtitle_sync_offset');
+   static const subtitleSearchLanguage = NullableStringPref('subtitle_search_language');
+   static const volume = DoublePref('volume', defaultValue: 100.0);
+@@ -1496,6 +1497,7 @@ class SettingsService extends BaseSharedPreferencesService {
+     showHeroSection,
+     sleepTimerDuration,
+     audioSyncOffset,
++    windowsAudioSyncProfiles,
+     subtitleSyncOffset,
+     subtitleSearchLanguage,
+     volume,
+diff --git a/lib/services/sleep_timer_service.dart b/lib/services/sleep_timer_service.dart
+index 8243988c7677b158e4c439f9d1513e1b01e3c5b9..dff3b0da5d8f79454afaaccafe6e14f504c320b7 100644
+--- a/lib/services/sleep_timer_service.dart
++++ b/lib/services/sleep_timer_service.dart
+@@ -9,6 +9,13 @@ class SleepTimerService extends ChangeNotifier {
+   factory SleepTimerService() => _instance;
+   SleepTimerService._internal() : _now = DateTime.now;
+ 
++  /// A private, one-shot clock for an owner with its own prompt. This
++  /// instance never alters the shared playback timer or its restart state.
++  SleepTimerService.oneShot({DateTime Function()? now}) : _now = now ?? DateTime.now {
++    _oneShot = true;
++  }
++  bool _oneShot = false;
++
+   @visibleForTesting
+   SleepTimerService.withClock(DateTime Function() now) : _now = now;
+   final DateTime Function() _now;
+@@ -83,6 +90,16 @@ class SleepTimerService extends ChangeNotifier {
+     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+       final remaining = remainingTime;
+ 
++      if (_oneShot) {
++        if (remaining == null || remaining <= Duration.zero) {
++          cancelTimer();
++          _executeCallback();
++        } else {
++          notifyListeners();
++        }
++        return;
++      }
++
+       if (remaining == null || remaining.inSeconds <= 0) {
+         appLogger.d('Sleep timer completed - showing prompt');
+         _stopTimerOnly();
+diff --git a/lib/services/windows_audio_sync.dart b/lib/services/windows_audio_sync.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..b89b3d10fff40268348b114529792be92a26bbbb
+--- /dev/null
++++ b/lib/services/windows_audio_sync.dart
+@@ -0,0 +1,201 @@
++import 'dart:async';
++import 'dart:convert';
++import 'dart:io';
++
++import 'package:flutter/foundation.dart';
++import 'package:flutter/services.dart';
++
++import '../mpv/mpv.dart';
++import '../utils/app_logger.dart';
++import 'settings_service.dart';
++import 'audio_sync_route.dart';
++export 'audio_sync_route.dart';
++
++class WindowsAudioSync extends ChangeNotifier {
++  WindowsAudioSync._() {
++    _load();
++    channel.setMethodCallHandler((call) async {
++      if (call.method == 'changed') {
++        await refresh();
++        // Core Audio may publish the old active session briefly while mpv
++        // reopens on the new default. Reconcile promptly without constant
++        // polling; subsequent native events replace the same short timer.
++        _settling?.cancel();
++        if (enabled) _settling = Timer(const Duration(milliseconds: 300), () => unawaited(refresh()));
++      }
++    });
++  }
++
++  static final instance = WindowsAudioSync._();
++  static const channel = MethodChannel('plezy/audio_sync_devices');
++  static const fallbackId = '';
++  static const minMs = -10000;
++  static const maxMs = 10000;
++  static int clampMs(int ms) => ms.clamp(minMs, maxMs).toInt();
++
++  bool enabled = false;
++  bool available = false;
++  int fallbackMs = 0;
++  final Map<String, AudioSyncProfile> _saved = {};
++  List<AudioSyncEndpoint> endpoints = const [];
++  String _defaultId = '';
++  AudioDevice _explicit = AudioDevice.auto;
++  Object? _owner;
++  AudioSyncEndpoint? active;
++  String? error;
++  Future<void>? _refreshing;
++  bool _refreshAgain = false;
++  Timer? _settling;
++  Future<void> _writeTail = Future.value();
++  int _writeGeneration = 0;
++
++  Map<String, AudioSyncProfile> get profiles => Map.unmodifiable(_saved);
++  String get activeId => active?.id ?? fallbackId;
++  int get appliedTargetMs => msFor(activeId);
++  int msFor(String id) => id.isEmpty ? fallbackMs : _saved[id]?.ms ?? fallbackMs;
++
++  void _load() {
++    final settings = SettingsService.instance;
++    fallbackMs = 0;
++    try {
++      final raw = jsonDecode(settings.read(SettingsService.windowsAudioSyncProfiles));
++      if (raw is! Map) return;
++      enabled = raw['enabled'] == true;
++      if (raw['fallback'] is int) fallbackMs = clampMs(raw['fallback'] as int);
++      final profiles = raw['profiles'];
++      if (profiles is Map) {
++        for (final entry in profiles.entries) {
++          final id = entry.key;
++          final value = entry.value;
++          if (id is String && id.isNotEmpty && value is Map && value['name'] is String && value['ms'] is int) {
++            _saved[id] = AudioSyncProfile(value['name'] as String, clampMs(value['ms'] as int));
++          }
++        }
++      }
++    } catch (e) {
++      appLogger.w('Audio sync profiles could not be decoded', error: e);
++    }
++  }
++
++  Future<void> _persist() {
++    final json = jsonEncode({
++      'enabled': enabled,
++      'fallback': fallbackMs,
++      'profiles': _saved.map((id, p) => MapEntry(id, {'name': p.name, 'ms': p.ms})),
++    });
++    final generation = ++_writeGeneration;
++    final next = _writeTail.then((_) async {
++      if (generation != _writeGeneration) return;
++      await SettingsService.instance.write(SettingsService.windowsAudioSyncProfiles, json);
++    });
++    _writeTail = next.then<void>(
++      (_) {},
++      onError: (Object e, StackTrace st) {
++        error = 'Could not save audio profiles';
++        appLogger.w('Audio sync profile save failed', error: e, stackTrace: st);
++        notifyListeners();
++      },
++    );
++    return next;
++  }
++
++  Future<void> setEnabled(bool value) {
++    enabled = value;
++    notifyListeners();
++    unawaited(refresh());
++    return _persist();
++  }
++
++  Future<void> save(String id, int ms, {String? name}) {
++    ms = clampMs(ms);
++    if (id.isEmpty) {
++      fallbackMs = ms;
++    } else {
++      final names = endpoints.where((e) => e.id == id);
++      _saved[id] = AudioSyncProfile(name ?? _saved[id]?.name ?? names.firstOrNull?.name ?? id, ms);
++    }
++    notifyListeners();
++    return _persist();
++  }
++
++  Future<void> remove(String id) {
++    _saved.remove(id);
++    notifyListeners();
++    return _persist();
++  }
++
++  void attach(Object owner, AudioDevice device) {
++    _owner = owner;
++    selectExplicit(owner, device);
++  }
++
++  void detach(Object owner) {
++    if (!identical(owner, _owner)) return;
++    _owner = null;
++    _explicit = AudioDevice.auto;
++    _resolve();
++  }
++
++  void selectExplicit(Object owner, AudioDevice device) {
++    if (!identical(owner, _owner)) return;
++    _explicit = device;
++    _resolve();
++    unawaited(refresh());
++  }
++
++  void _resolve() {
++    final previous = active;
++    active = resolveAudioSyncEndpoint(endpoints, _defaultId, _explicit.name, _explicit.description);
++    if (previous?.id != active?.id) {
++      appLogger.i('Audio sync route changed: ${active?.name ?? "Unknown"}; target ${appliedTargetMs}ms');
++      notifyListeners();
++    }
++  }
++
++  Future<void> refresh() {
++    if (!Platform.isWindows) return Future.value();
++    if (_refreshing != null) {
++      _refreshAgain = true;
++      return _refreshing!;
++    }
++    return _refreshing = _refreshLoop().whenComplete(() => _refreshing = null);
++  }
++
++  Future<void> _refreshLoop() async {
++    do {
++      _refreshAgain = false;
++      try {
++        final result = await channel.invokeMapMethod<String, dynamic>('snapshot');
++        if (result == null || result['available'] != true) throw StateError('No device snapshot');
++        final previousList = endpoints.map((d) => '${d.id}:${d.name}').join('|');
++        final previousAvailable = available;
++        final previousError = error;
++        endpoints = [
++          for (final value in result['devices'] as List)
++            if (value is Map && value['id'] is String && value['name'] is String)
++              AudioSyncEndpoint(
++                value['id'] as String,
++                value['name'] as String,
++                activeSession: value['activeSession'] == true,
++              ),
++        ];
++        _defaultId = result['defaultId'] as String? ?? '';
++        available = true;
++        error = null;
++        _resolve();
++        if (!previousAvailable ||
++            previousError != null ||
++            previousList != endpoints.map((d) => '${d.id}:${d.name}').join('|')) {
++          notifyListeners();
++        }
++      } catch (e, st) {
++        if (available || error == null) {
++          available = false;
++          error = 'Windows audio device detection unavailable';
++          appLogger.w('Audio sync device detection failed', error: e, stackTrace: st);
++          notifyListeners();
++        }
++      }
++    } while (_refreshAgain);
++  }
++}
+diff --git a/lib/services/windows_profile_import.dart b/lib/services/windows_profile_import.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c55753936144441a8e89057dfcda2261e030092
+--- /dev/null
++++ b/lib/services/windows_profile_import.dart
+@@ -0,0 +1,119 @@
++import 'dart:convert';
++import 'dart:io';
++
++import 'package:flutter/services.dart';
++import 'package:path/path.dart' as p;
++import 'package:path_provider/path_provider.dart';
++import 'package:sqlite3/sqlite3.dart';
++
++import '../utils/app_logger.dart';
++
++/// Runs before SharedPreferences or Drift is opened, only for the independent
++/// Windows edition. Never opens the original database for writing.
++class WindowsProfileImport {
++  static const _channel = MethodChannel('plezy/audio_sync_devices');
++  static const preferencesName = 'shared_preferences.json';
++  static const databaseName = 'plezy_downloads.db';
++  static const editionName = 'Plezy Audio Sync Edition';
++
++  static Future<void> maybeImport() async {
++    if (!Platform.isWindows || !const bool.fromEnvironment('PLEZY_AUDIO_SYNC_EDITION')) return;
++    final destination = await getApplicationSupportDirectory();
++    if (p.basename(destination.path).toLowerCase() != editionName.toLowerCase()) {
++      // Fail closed: no chance of migrating or modifying the old profile.
++      throw StateError('Audio Sync Edition requires an independent application data directory.');
++    }
++    final original = Directory(p.join(p.dirname(destination.path), 'Plezy'));
++    final oldPrefs = File(p.join(original.path, preferencesName));
++    final oldDb = File(p.join(original.path, databaseName));
++    final newPrefs = File(p.join(destination.path, preferencesName));
++    final newDb = File(p.join(destination.path, databaseName));
++
++    if (await newPrefs.exists() || await newDb.exists() || !await oldPrefs.exists()) return;
++    final answer = await _channel.invokeMethod<String>('confirmImport');
++    if (answer != 'yes') return;
++
++    Directory? stageDirectory;
++    bool publishedDatabase = false;
++    try {
++      final stage = stageDirectory = await destination.createTemp('profile-import-');
++      final values = jsonDecode(await oldPrefs.readAsString());
++      if (values is! Map<String, dynamic> || values.values.any((v) => v == null)) {
++        throw const FormatException('Original preferences format is invalid');
++      }
++      // Never reuse a custom download root. The old installation retains
++      // exclusive ownership of all its downloads and pending watch updates.
++      for (final key in [
++        'custom_download_path',
++        'custom_download_path_type',
++        'windows_audio_sync_profiles',
++        'client_identifier',
++      ]) {
++        values.remove(key);
++        values.remove('flutter.$key');
++      }
++      final stagedPrefs = File(p.join(stage.path, preferencesName));
++      await stagedPrefs.writeAsString(jsonEncode(values), flush: true);
++
++      if (await oldDb.exists()) {
++        final stagedDb = File(p.join(stage.path, databaseName));
++        final source = sqlite3.open(oldDb.path, mode: OpenMode.readOnly);
++        try {
++          // A consistent snapshot including any committed WAL transactions;
++          // the original DB is never opened read/write and never checkpointed.
++          source.execute('VACUUM INTO ?', [stagedDb.path]);
++        } finally {
++          source.close();
++        }
++        final copy = sqlite3.open(stagedDb.path);
++        try {
++          // Only keep identity/configuration. Clear caches, downloads, pending
++          // operations and auto-download rules so new app cannot touch old media.
++          final tables = copy.select("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
++          const keep = {'connections', 'profiles', 'profile_connections'};
++          copy.execute('PRAGMA foreign_keys=OFF');
++          copy.execute('BEGIN IMMEDIATE');
++          try {
++            for (final row in tables) {
++              final name = row['name'] as String;
++              if (!keep.contains(name)) {
++                final quoted = name.replaceAll('"', '""');
++                copy.execute('DELETE FROM "$quoted"');
++              }
++            }
++            copy.execute('COMMIT');
++          } catch (_) {
++            copy.execute('ROLLBACK');
++            rethrow;
++          }
++          copy.execute('PRAGMA foreign_keys=ON');
++          if (copy.select('PRAGMA foreign_key_check').isNotEmpty) {
++            throw StateError('Imported database contains invalid references');
++          }
++          copy.execute('PRAGMA journal_mode=DELETE');
++          copy.execute('VACUUM');
++        } finally {
++          copy.close();
++        }
++        if (await newDb.exists() || await newPrefs.exists()) throw StateError('New profile already exists');
++        await stagedDb.rename(newDb.path);
++        publishedDatabase = true;
++      }
++      if (await newPrefs.exists()) throw StateError('New preferences already exist');
++      await stagedPrefs.rename(newPrefs.path);
++      appLogger.i('Imported original Plezy settings into isolated Audio Sync Edition profile');
++    } catch (e, st) {
++      // No source data was modified. Do not silently use a partially imported
++      // DB without the preference file containing the credential vault key.
++      if (publishedDatabase && !await newPrefs.exists()) await newDb.delete();
++      appLogger.w('Plezy profile import failed; original was preserved', error: e, stackTrace: st);
++      rethrow;
++    } finally {
++      try {
++        await stageDirectory?.delete(recursive: true);
++      } finally {
++        await _channel.invokeMethod<void>('finishImport');
++      }
++    }
++  }
++}
+diff --git a/lib/widgets/video_controls/desktop_video_controls.dart b/lib/widgets/video_controls/desktop_video_controls.dart
+index 1e965b83b2596f117343c7cdab190ed8ba3c563e..5a516765ee3e165a072e0527e6fb608e1ade17ed 100644
+--- a/lib/widgets/video_controls/desktop_video_controls.dart
++++ b/lib/widgets/video_controls/desktop_video_controls.dart
+@@ -32,6 +32,7 @@ import 'widgets/video_timeline_bar.dart';
+ import 'widgets/volume_control.dart';
+ import 'widgets/track_chapter_controls.dart';
+ import 'video_control_button.dart';
++import 'widgets/pc_shutdown_controls.dart';
+ 
+ /// Desktop-specific video controls layout with top bar and bottom controls
+ class DesktopVideoControls extends StatefulWidget {
+@@ -698,6 +699,9 @@ class DesktopVideoControlsState extends State<DesktopVideoControls> {
+             child: VideoControlsHeader(
+               metadata: widget.metadata,
+               style: Platform.isMacOS ? VideoHeaderStyle.singleLine : VideoHeaderStyle.multiLine,
++              trailing: Platform.isWindows && !_isLive
++                  ? PcShutdownButton(player: widget.player, onOpen: widget.onCancelAutoHide, onClose: widget.onStartAutoHide)
++                  : null,
+               onBack: widget.onBack,
+               onCancelAutoHide: widget.onCancelAutoHide,
+               onStartAutoHide: widget.onStartAutoHide,
+diff --git a/lib/widgets/video_controls/parts/markers.dart b/lib/widgets/video_controls/parts/markers.dart
+index df5e384b5e05bdb9404f6d58b5b71c9620a04176..4796848efc73e7438aaee40969403739e6a720b0 100644
+--- a/lib/widgets/video_controls/parts/markers.dart
++++ b/lib/widgets/video_controls/parts/markers.dart
+@@ -113,7 +113,9 @@ extension _PlexVideoControlsMarkerMethods on _PlexVideoControlsState {
+ 
+     final handsOffToCompletion = marker.isCredits && isAtEnd;
+     if (handsOffToCompletion) {
+-      if (!skipAutoPlayCountdown && widget.onNext != null) {
++      final power = Platform.isWindows ? context.read<PcShutdown?>() : null;
++      if (power?.warning == true) return;
++      if (!skipAutoPlayCountdown && widget.onNext != null && power?.atEnd != true) {
+         _abandoningBurst(widget.onNext)!.call();
+       } else {
+         // Seeking to EOF is unreliable due to position stream throttling,
+diff --git a/lib/widgets/video_controls/video_controls.dart b/lib/widgets/video_controls/video_controls.dart
+index 81103e3ef156e7f3b2f320250df10d29051ee186..f37ff7fde58e63f8baebf93288554c7c10351524 100644
+--- a/lib/widgets/video_controls/video_controls.dart
++++ b/lib/widgets/video_controls/video_controls.dart
+@@ -21,6 +21,7 @@ import 'package:flutter/services.dart'
+ import '../../services/fullscreen_state_manager.dart';
+ import '../../services/macos_window_service.dart';
+ import '../../services/pip_service.dart';
++import '../../services/pc_shutdown.dart';
+ import '../../services/playback_initialization_types.dart';
+ import '../../services/playback_subtitle_resolver.dart';
+ import 'package:window_manager/window_manager.dart';
+diff --git a/lib/widgets/video_controls/widgets/pc_shutdown_controls.dart b/lib/widgets/video_controls/widgets/pc_shutdown_controls.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..d1fe068a4f6f0cd26ba14e02a2c4be32be6ee997
+--- /dev/null
++++ b/lib/widgets/video_controls/widgets/pc_shutdown_controls.dart
+@@ -0,0 +1,245 @@
++import 'dart:async';
++import 'package:flutter/material.dart';
++import 'package:material_symbols_icons/symbols.dart';
++import 'package:provider/provider.dart';
++
++import '../../../i18n/pc_shutdown_strings.dart';
++import '../../../mpv/mpv.dart';
++import '../../../services/pc_shutdown.dart';
++import '../../app_icon.dart';
++import '../../focusable_list_tile.dart';
++import '../../overlay_sheet.dart';
++import '../sheets/base_video_control_sheet.dart';
++import '../video_control_button.dart';
++
++String _remaining(PcShutdown plan, Player player) {
++  final strings = ShutdownStrings.current;
++  var left = plan.remaining;
++  final state = player.state;
++  if (plan.atEnd) {
++    final mediaLeft = state.duration - state.position;
++    if (mediaLeft <= Duration.zero || state.rate <= 0) return strings.finish;
++    left = Duration(milliseconds: (mediaLeft.inMilliseconds / state.rate).ceil()) + PcShutdown.warningTime;
++  }
++  if (left == null) return '';
++  final seconds = (left.inMilliseconds / 1000).ceil();
++  final hours = seconds ~/ 3600;
++  String pad(int n) => n.toString().padLeft(2, '0');
++  return '${plan.atEnd ? '≈ ' : ''}${hours > 0 ? '$hours:' : ''}${pad(seconds ~/ 60 % 60)}:${pad(seconds % 60)}';
++}
++
++class PcShutdownButton extends StatelessWidget {
++  const PcShutdownButton({super.key, required this.player, this.onOpen, this.onClose});
++  final Player player;
++  final VoidCallback? onOpen;
++  final VoidCallback? onClose;
++
++  @override
++  Widget build(BuildContext context) {
++    final plan = context.watch<PcShutdown?>();
++    if (plan == null) return const SizedBox.shrink();
++    final s = ShutdownStrings.current;
++    final left = _remaining(plan, player);
++    return Row(
++      mainAxisSize: MainAxisSize.min,
++      children: [
++        if (left.isNotEmpty)
++          Text(
++            left,
++            style: const TextStyle(color: Colors.amber, fontSize: 14, fontFeatures: [FontFeature.tabularFigures()]),
++          ),
++        VideoControlButton(
++          icon: Symbols.power_settings_new_rounded,
++          isActive: plan.active,
++          checked: plan.active,
++          semanticLabel: s.title,
++          semanticValue: left,
++          tooltip: left.isEmpty ? s.title : s.timeLeft(left),
++          onPressed: () async {
++            if (plan.warning) return;
++            onOpen?.call();
++            try {
++              await OverlaySheetController.of(context).show<void>(
++                builder: (_) => _PowerMenu(plan: plan, player: player),
++              );
++            } finally {
++              if (context.mounted) onClose?.call();
++            }
++          },
++        ),
++      ],
++    );
++  }
++}
++
++class _PowerMenu extends StatelessWidget {
++  const _PowerMenu({required this.plan, required this.player});
++  final PcShutdown plan;
++  final Player player;
++
++  @override
++  Widget build(BuildContext context) {
++    final s = ShutdownStrings.current;
++    void choose(VoidCallback action) {
++      if (!plan.warning) action();
++      OverlaySheetController.of(context).close();
++    }
++
++    return BaseVideoControlSheet(
++      title: s.title,
++      icon: Symbols.power_settings_new_rounded,
++      child: ListenableBuilder(
++        listenable: plan,
++        builder: (context, _) => ListView(
++          shrinkWrap: true,
++          padding: const EdgeInsets.symmetric(vertical: 8),
++          children: [
++            if (plan.active)
++              FocusableListTile(
++                leading: const AppIcon(Symbols.close_rounded),
++                title: Text(s.cancel),
++                subtitle: Text(s.timeLeft(_remaining(plan, player))),
++                onTap: () => choose(plan.cancel),
++              ),
++            for (final n in PcShutdown.minutes)
++              FocusableListTile(
++                leading: const AppIcon(Symbols.timer_rounded),
++                title: Text(s.inMinutes(n)),
++                selected: plan.selectedMinutes == n,
++                onTap: () => choose(() => plan.schedule(n)),
++              ),
++            FocusableListTile(
++              leading: const AppIcon(Symbols.hourglass_bottom_rounded),
++              title: Text(s.end),
++              selected: plan.atEnd,
++              onTap: () => choose(plan.afterVideo),
++            ),
++            Padding(
++              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
++              child: Text(s.info, style: Theme.of(context).textTheme.bodySmall),
++            ),
++          ],
++        ),
++      ),
++    );
++  }
++}
++
++/// The countdown starts only once the warning is actually on screen. Every
++/// async boundary before the OS call is cancellable, including the final sync.
++class PcShutdownWarning extends StatefulWidget {
++  const PcShutdownWarning({super.key, required this.isValid, required this.saveProgress, required this.request});
++  final bool Function() isValid;
++  final Future<bool> Function() saveProgress;
++  final Future<void> Function() request;
++
++  @override
++  State<PcShutdownWarning> createState() => _PcShutdownWarningState();
++}
++
++class _PcShutdownWarningState extends State<PcShutdownWarning> {
++  Timer? _timer;
++  int _seconds = PcShutdown.warningTime.inSeconds;
++  bool _cancelled = false;
++  bool _submitted = false;
++  String? _error;
++
++  @override
++  void initState() {
++    super.initState();
++    WidgetsBinding.instance.addPostFrameCallback((_) {
++      if (!mounted || _cancelled) return;
++      _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
++        if (!_canProceed) {
++          timer.cancel();
++          _cancel();
++          return;
++        }
++        setState(() => _seconds--);
++        if (_seconds == 0) {
++          timer.cancel();
++          unawaited(_finish());
++        }
++      });
++    });
++  }
++
++  bool get _canProceed => mounted && !_cancelled && widget.isValid() && ModalRoute.isCurrentOf(context) == true;
++
++  void _cancel() {
++    _timer?.cancel();
++    _cancelled = true;
++    if (mounted && ModalRoute.isCurrentOf(context) == true) Navigator.of(context).pop(false);
++  }
++
++  Future<void> _finish() async {
++    bool saved;
++    try {
++      saved = await widget.saveProgress().timeout(const Duration(seconds: 20), onTimeout: () => false);
++    } catch (_) {
++      saved = false;
++    }
++    if (!_canProceed) {
++      _cancel();
++      return;
++    }
++    if (!saved) {
++      setState(() => _error = ShutdownStrings.current.syncError);
++      return;
++    }
++    setState(() => _submitted = true);
++    try {
++      await widget.request();
++      if (mounted && ModalRoute.isCurrentOf(context) == true) Navigator.of(context).pop(true);
++    } catch (_) {
++      if (mounted)
++        setState(() {
++          _submitted = false;
++          _error = ShutdownStrings.current.failed;
++        });
++    }
++  }
++
++  @override
++  void dispose() {
++    _cancelled = true;
++    _timer?.cancel();
++    super.dispose();
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    final s = ShutdownStrings.current;
++    return PopScope<bool>(
++      canPop: !_submitted,
++      onPopInvokedWithResult: (popped, _) {
++        if (popped) {
++          _cancelled = true;
++          _timer?.cancel();
++        }
++      },
++      child: AlertDialog(
++        scrollable: true,
++        icon: const AppIcon(Symbols.power_settings_new_rounded, color: Colors.amber, size: 36),
++        title: Text(_error == null && _seconds > 0 ? s.countdown(_seconds) : s.title),
++        content: Column(
++          mainAxisSize: MainAxisSize.min,
++          children: [
++            if (_error == null) ...[
++              LinearProgressIndicator(value: _seconds == 0 ? null : _seconds / PcShutdown.warningTime.inSeconds),
++              const SizedBox(height: 16),
++            ],
++            Text(_error ?? (_seconds > 0 ? s.notice : s.saving), textAlign: TextAlign.center),
++          ],
++        ),
++        actions: [
++          FilledButton(
++            autofocus: true,
++            onPressed: _submitted ? null : _cancel,
++            child: Text(_error == null ? s.cancel : s.close),
++          ),
++        ],
++      ),
++    );
++  }
++}
+diff --git a/lib/widgets/video_controls/widgets/sync_offset_control.dart b/lib/widgets/video_controls/widgets/sync_offset_control.dart
+index 5ec4de2c69a71dbf7c9a9b29a9207bee5169f48e..255e1359c771f1e4c9ced4b7f1c23d82aec6c23c 100644
+--- a/lib/widgets/video_controls/widgets/sync_offset_control.dart
++++ b/lib/widgets/video_controls/widgets/sync_offset_control.dart
+@@ -1,4 +1,5 @@
+ import 'dart:async';
++import 'dart:io';
+ 
+ import 'package:flutter/material.dart';
+ import 'package:plezy/widgets/app_icon.dart';
+@@ -9,6 +10,7 @@ import '../../../focus/focusable_wrapper.dart';
+ import '../../../mpv/mpv.dart';
+ import '../../../services/player_sync_offsets.dart';
+ import '../../../services/scoped_player_prefs.dart';
++import '../../../services/windows_audio_sync.dart';
+ import '../../../theme/mono_tokens.dart';
+ import '../../../utils/formatters.dart';
+ import '../../../utils/app_logger.dart';
+@@ -70,12 +72,41 @@ class _SyncOffsetControlState extends State<SyncOffsetControl> {
+   int _writeGeneration = 0;
+   int _bindingGeneration = 0;
+   Timer? _longPressTimer;
++  WindowsAudioSync? _deviceService;
++  String? _profileId;
++  int? _dragBinding;
++
++  void _routeChanged() {
++    final service = _deviceService;
++    if (service == null || !mounted) return;
++    final id = service.enabled && service.available ? service.activeId : null;
++    if (id == _profileId) return;
++    _profileId = id;
++    _stopLongPress();
++    ++_writeGeneration;
++    ++_bindingGeneration;
++    setState(() {
++      _currentOffset = (id == null ? PlayerSyncOffsets.of(widget.player).audioMs : service.appliedTargetMs).toDouble();
++      _confirmedOffset = _currentOffset;
++    });
++  }
+ 
+   @override
+   void initState() {
+     super.initState();
+     _currentOffset = widget.initialOffset.toDouble();
+     _confirmedOffset = _currentOffset;
++    if (Platform.isWindows &&
++        const bool.fromEnvironment('PLEZY_AUDIO_SYNC_EDITION') &&
++        widget.propertyName == PlayerSyncOffsets.audioProperty) {
++      _deviceService = WindowsAudioSync.instance;
++      _profileId = _deviceService!.enabled && _deviceService!.available ? _deviceService!.activeId : null;
++      if (_profileId != null) {
++        _currentOffset = _deviceService!.appliedTargetMs.toDouble();
++        _confirmedOffset = _currentOffset;
++      }
++      _deviceService!.addListener(_routeChanged);
++    }
+   }
+ 
+   @override
+@@ -96,6 +127,7 @@ class _SyncOffsetControlState extends State<SyncOffsetControl> {
+     ++_writeGeneration;
+     ++_bindingGeneration;
+     _longPressTimer?.cancel();
++    _deviceService?.removeListener(_routeChanged);
+     super.dispose();
+   }
+ 
+@@ -103,20 +135,34 @@ class _SyncOffsetControlState extends State<SyncOffsetControl> {
+     final targetPlayer = widget.player;
+     final propertyName = widget.propertyName;
+     final persistOffset = widget.onOffsetChanged;
++    final offsets = PlayerSyncOffsets.of(targetPlayer);
++    final deviceProfile =
++        Platform.isWindows && propertyName == PlayerSyncOffsets.audioProperty && offsets.deviceProfilesEnabled;
++    final profileId = deviceProfile ? WindowsAudioSync.instance.activeId : null;
++    final profileName = deviceProfile ? WindowsAudioSync.instance.active?.name : null;
+     final coordinator = _syncOffsetWrites[targetPlayer] ??= LatestAsyncWrite<String>();
+-    final writeToken = coordinator.begin(propertyName);
++    final writeKey = profileId == null ? propertyName : "$propertyName:$profileId";
++    final writeToken = coordinator.begin(writeKey);
+     final generation = ++_writeGeneration;
+     final bindingGeneration = _bindingGeneration;
+     unawaited(() async {
+       try {
+-        final committed = await coordinator.commitIfLatest(propertyName, writeToken, () async {
++        final committed = await coordinator.commitIfLatest(writeKey, writeToken, () async {
+           // Convert milliseconds to seconds for mpv. Keep the native write and
+           // persistence on the same per-player/property queue so an older
+           // native write can never complete after a newer one.
+           final offsetSeconds = offsetMs / 1000.0;
+-          await targetPlayer.setProperty(propertyName, offsetSeconds.toString());
+-          PlayerSyncOffsets.of(targetPlayer).recordApplied(propertyName, offsetMs.round());
+-          await persistOffset(offsetMs.round());
++          if (profileId != null) {
++            await offsets.saveDeviceOffset(profileId, offsetMs.round(), name: profileName);
++          } else if (Platform.isWindows &&
++              offsets.windowsDeviceSyncAttached &&
++              propertyName == PlayerSyncOffsets.audioProperty) {
++            await offsets.applyManualAudioOffset(offsetMs.round(), persistOffset);
++          } else {
++            await targetPlayer.setProperty(propertyName, offsetSeconds.toString());
++            offsets.recordApplied(propertyName, offsetMs.round());
++            await persistOffset(offsetMs.round());
++          }
+           if (mounted &&
+               bindingGeneration == _bindingGeneration &&
+               targetPlayer == widget.player &&
+@@ -252,8 +298,16 @@ class _SyncOffsetControlState extends State<SyncOffsetControl> {
+                 activeColor: Theme.of(context).colorScheme.primary,
+                 inactiveColor: Theme.of(context).colorScheme.outlineVariant,
+                 onSelect: widget.closeFocusNode?.requestFocus,
+-                onChanged: (value) => setState(() => _currentOffset = value),
+-                onChangeEnd: _applyOffset,
++                onChangeStart: (_) => _dragBinding = _bindingGeneration,
++                onChanged: (value) {
++                  if (_dragBinding != null && _dragBinding != _bindingGeneration) return;
++                  setState(() => _currentOffset = value);
++                },
++                onChangeEnd: (value) {
++                  final valid = _dragBinding == null || _dragBinding == _bindingGeneration;
++                  _dragBinding = null;
++                  if (valid) _applyOffset(value);
++                },
+               ),
+             ),
+           ),
+@@ -265,10 +319,25 @@ class _SyncOffsetControlState extends State<SyncOffsetControl> {
+           const SizedBox(width: 12),
+           SizedBox(
+             width: 80,
+-            child: Text(
+-              formatSyncOffset(_currentOffset),
+-              style: const TextStyle(fontSize: 16, fontWeight: .bold),
+-              textAlign: TextAlign.center,
++            child: Column(
++              mainAxisSize: MainAxisSize.min,
++              children: [
++                Text(
++                  formatSyncOffset(_currentOffset),
++                  style: const TextStyle(fontSize: 16, fontWeight: .bold),
++                  textAlign: TextAlign.center,
++                ),
++                if (_profileId != null)
++                  Tooltip(
++                    message: _deviceService?.active?.name ?? 'Default',
++                    child: Text(
++                      _deviceService?.active?.name ?? 'Default',
++                      maxLines: 1,
++                      overflow: TextOverflow.ellipsis,
++                      style: const TextStyle(fontSize: 10),
++                    ),
++                  ),
++              ],
+             ),
+           ),
+           const SizedBox(width: 8),
+diff --git a/pubspec.lock b/pubspec.lock
+index 8180c304031fd3f7d7c49f31c444646f1b0c2cd3..7706e68e42bbceec023b75e4f5080090f57c9417 100644
+--- a/pubspec.lock
++++ b/pubspec.lock
+@@ -1199,7 +1199,7 @@ packages:
+     source: hosted
+     version: "1.10.2"
+   sqlite3:
+-    dependency: transitive
++    dependency: "direct main"
+     description:
+       name: sqlite3
+       sha256: c73fd75df1332d76a6257f4823ae4df9c791f522b97e4a60cbcad214de1becf4
+diff --git a/pubspec.yaml b/pubspec.yaml
+index f95c2425945c1809b3ca4fff89b63eb014813b80..8c19271c7c2536c3607832321d2bdbb3a9a82d9a 100644
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -46,6 +46,7 @@ dependencies:
+     path: packages/wakelock_plus
+   path_provider: ^2.1.0
+   path: ^1.9.0
++  sqlite3: 3.5.0
+   universal_gamepad: ^1.5.7
+   drift: ^2.31.0
+   crypto: ^3.0.7
+diff --git a/test/audio_sync/import_smoke.py b/test/audio_sync/import_smoke.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..fb776f38be27ff13f366bac81ec21a9446c708b5
+--- /dev/null
++++ b/test/audio_sync/import_smoke.py
+@@ -0,0 +1,79 @@
++"""Exercise the same read-only SQLite snapshot and cleanup SQL on test data.
++
++This is not a Flutter/Windows integration test. It checks SQL behavior and
++source isolation with a synthetic SQLite database and settings document.
++"""
++import json
++import hashlib
++import sqlite3
++import tempfile
++from pathlib import Path
++
++def sha(path):
++    return hashlib.sha256(path.read_bytes()).hexdigest()
++
++with tempfile.TemporaryDirectory() as t:
++    root = Path(t)
++    old = root / "old.db"
++    new = root / "new.db"
++    db = sqlite3.connect(old)
++    db.executescript("""
++      PRAGMA journal_mode=WAL;
++      CREATE TABLE connections(id TEXT PRIMARY KEY, config_json TEXT);
++      CREATE TABLE profiles(id TEXT PRIMARY KEY);
++      CREATE TABLE profile_connections(profile_id TEXT REFERENCES profiles(id), connection_id TEXT REFERENCES connections(id));
++      CREATE TABLE downloaded_media(id INTEGER PRIMARY KEY, video_file_path TEXT);
++      CREATE TABLE sync_rules(id INTEGER PRIMARY KEY);
++      CREATE TABLE offline_watch_progress(id INTEGER PRIMARY KEY);
++      INSERT INTO connections VALUES ('server', 'encrypted token');
++      INSERT INTO profiles VALUES ('profile');
++      INSERT INTO profile_connections VALUES ('profile', 'server');
++      INSERT INTO downloaded_media VALUES (1, 'C:/old/downloads/movie.mkv');
++      INSERT INTO sync_rules VALUES (1);
++      INSERT INTO offline_watch_progress VALUES (1);
++    """)
++    db.commit()
++    db.close()
++    original_sha = sha(old)
++    source = sqlite3.connect(old.as_uri() + "?mode=ro", uri=True)
++    source.execute("VACUUM INTO ?", (str(new),))
++    source.close()
++    copy = sqlite3.connect(new)
++    keep = {"connections", "profiles", "profile_connections"}
++    tables = [r[0] for r in copy.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
++    copy.execute("PRAGMA foreign_keys=OFF")
++    copy.execute("BEGIN IMMEDIATE")
++    for table in tables:
++        if table not in keep:
++            copy.execute('DELETE FROM "' + table.replace('"','""') + '"')
++    copy.execute("COMMIT")
++    copy.execute("PRAGMA foreign_keys=ON")
++    assert not list(copy.execute("PRAGMA foreign_key_check"))
++    assert copy.execute("SELECT config_json FROM connections").fetchone()[0] == "encrypted token"
++    assert copy.execute("SELECT COUNT(*) FROM profile_connections").fetchone()[0] == 1
++    for table in ("downloaded_media", "sync_rules", "offline_watch_progress"):
++        assert copy.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
++    copy.execute("PRAGMA journal_mode=DELETE")
++    copy.execute("VACUUM")
++    copy.close()
++    assert sha(old) == original_sha
++    print("PASS read-only snapshot; original database hash unchanged")
++    print("PASS connections and profile links retained")
++    print("PASS downloaded files, sync rules and unsent progress excluded")
++    original_prefs = {
++        "credential_vault_key_v1": "synthetic",
++        "flutter.client_identifier": "old-client",
++        "custom_download_path": "C:/old/downloads",
++        "audio_sync_offset": 0,
++        "app_locale": "pl",
++    }
++    old_pref = root / "old.json"
++    old_pref.write_text(json.dumps(original_prefs))
++    old_pref_sha = sha(old_pref)
++    imported = json.loads(old_pref.read_text())
++    for key in ["custom_download_path", "custom_download_path_type", "windows_audio_sync_profiles", "client_identifier"]:
++        imported.pop(key, None)
++        imported.pop("flutter." + key, None)
++    assert imported == {"credential_vault_key_v1": "synthetic", "audio_sync_offset": 0, "app_locale": "pl"}
++    assert sha(old_pref) == old_pref_sha
++    print("PASS preference migration retains vault and playback preferences; resets shared download path/client identity")
+diff --git a/test/audio_sync/route_smoke.dart b/test/audio_sync/route_smoke.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..c93da0ed26670a178a6ec9bf97f0314e016145d3
+--- /dev/null
++++ b/test/audio_sync/route_smoke.dart
+@@ -0,0 +1,34 @@
++import '../../lib/services/audio_sync_route.dart';
++
++void main() {
++  const speaker = AudioSyncEndpoint('{speaker}', 'Speakers');
++  const airpods = AudioSyncEndpoint('{airpods}', 'AirPods');
++  const speakerActive = AudioSyncEndpoint('{speaker}', 'Speakers', activeSession: true);
++  const airpodsActive = AudioSyncEndpoint('{airpods}', 'AirPods', activeSession: true);
++  String? select(List<AudioSyncEndpoint> endpoints, String osDefault, [String explicit = 'auto']) =>
++      resolveAudioSyncEndpoint(endpoints, osDefault, explicit, '')?.id;
++  void expectId(String name, String? actual, String? expected) {
++    if (actual != expected) throw StateError('$name: expected $expected, got $actual');
++    print('PASS $name');
++  }
++
++  expectId('startup on speakers', select([speaker, airpods], speaker.id), speaker.id);
++  expectId('default changed to AirPods', select([speaker, airpods], airpods.id), airpods.id);
++  expectId('disconnect AirPods', select([speaker], speaker.id), speaker.id);
++  expectId('actual per-app route', select([speaker, airpodsActive], speaker.id), airpods.id);
++  expectId(
++    'multiple active sessions fall back to default',
++    select([speakerActive, airpodsActive], airpods.id),
++    airpods.id,
++  );
++  expectId('explicit WASAPI device', select([speakerActive, airpods], speaker.id, 'wasapi/{airpods}'), airpods.id);
++  expectId(
++    'disconnected explicit device falls back to actual',
++    select([speakerActive], speaker.id, 'wasapi/{airpods}'),
++    speaker.id,
++  );
++  expectId('no device', select([], ''), null);
++  const full = AudioSyncEndpoint('{0.0.0.00000000}.{audioguid}', 'Headset');
++  expectId('WASAPI short endpoint GUID', select([speaker, full], speaker.id, 'wasapi/{audioguid}'), full.id);
++  expectId('unknown explicitly selected device gets separate ID', select([], '', 'other/device'), 'mpv:other/device');
++}
+diff --git a/test/screens/video_player/playback_reload_failure_test.dart b/test/screens/video_player/playback_reload_failure_test.dart
+index 918e03aabe85d6ca257793ce8d4d1a6307fae1f1..0de438a242eee71089203391feb9207020c219ac 100644
+--- a/test/screens/video_player/playback_reload_failure_test.dart
++++ b/test/screens/video_player/playback_reload_failure_test.dart
+@@ -2,6 +2,10 @@ import 'dart:async';
+ import 'dart:io';
+ 
+ import 'package:drift/native.dart';
++import 'package:intl/date_symbol_data_local.dart';
++import 'package:http/http.dart' as http;
++import 'package:plezy/services/plex_api_cache.dart';
++import '../../test_helpers/backend_client_fixtures.dart';
+ import 'package:flutter/foundation.dart';
+ import 'package:flutter/material.dart';
+ import 'package:flutter/services.dart';
+@@ -32,6 +36,9 @@ import 'package:plezy/services/playback_coordinator.dart';
+ import 'package:plezy/services/plex_client.dart';
+ import 'package:plezy/services/settings_service.dart';
+ import 'package:plezy/services/sleep_timer_service.dart';
++import 'package:plezy/services/pc_shutdown.dart';
++import 'package:plezy/i18n/pc_shutdown_strings.dart';
++import 'package:plezy/widgets/video_controls/widgets/pc_shutdown_controls.dart';
+ import 'package:plezy/utils/platform_detector.dart';
+ import 'package:plezy/utils/active_client_scope.dart';
+ import 'package:plezy/utils/external_ids.dart';
+@@ -669,7 +676,7 @@ void main() {
+   Future<({GlobalKey<VideoPlayerScreenState> key, _ReloadPlayer player})> pumpReloadScreen(
+     WidgetTester tester, {
+     WatchTogetherProvider? watchTogether,
+-    _ReloadClient? client,
++    MediaServerClient? client,
+     bool isOffline = false,
+     bool serverOnline = true,
+   }) async {
+@@ -689,7 +696,7 @@ void main() {
+       accountPreferences.dispose();
+     });
+     final key = GlobalKey<VideoPlayerScreenState>();
+-    final item = testMediaItem(id: 'movie-prior', serverId: 'srv-1', backend: MediaBackend.jellyfin);
++    final item = testMediaItem(id: 'movie-prior', serverId: 'srv-1', backend: client.backend);
+     await tester.pumpWidget(
+       MultiProvider(
+         providers: [
+@@ -717,6 +724,150 @@ void main() {
+     return (key: key, player: fakePlayer);
+   }
+ 
++  testWidgets('Windows shutdown intercepts EOF ahead of immediate autoplay and cancels cleanly', (tester) async {
++    await initializeDateFormatting();
++    await tester.binding.setSurfaceSize(const Size(1440, 900));
++    addTearDown(() => tester.binding.setSurfaceSize(null));
++    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
++    const channel = MethodChannel('window_manager');
++    messenger.setMockMethodCallHandler(channel, (call) async => call.method == 'isVisible');
++    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
++    await SettingsService.instance.write(SettingsService.autoPlayNextEpisode, true);
++    await SettingsService.instance.write(SettingsService.playNextCountdown, 0);
++    await withMockPlayerChannels(
++      methodChannelName: 'com.plezy/mpv_player',
++      eventChannelName: 'com.plezy/mpv_player/events',
++      testBody: () async {
++        final screen = await pumpReloadScreen(tester);
++        final state = screen.key.currentState!;
++        final fakePlayer = screen.player;
++        await state.debugWirePlayerStreamsForTesting();
++        fakePlayer.emitPlaybackRestart();
++        await state.debugMarkPlaybackStartedForTesting();
++        await tester.pump();
++        await tester.pump(const Duration(milliseconds: 400));
++        final next = testMediaItem(
++          id: 'next',
++          title: 'Next episode',
++          serverId: 'srv-1',
++          backend: MediaBackend.jellyfin,
++        );
++        screen.key.currentContext!.read<PlaybackStateProvider>().setPlaybackFromLocalQueue(
++          LocalPlayQueue(items: [state.widget.metadata, next], currentIndex: 0),
++        );
++        state.debugCommitAdjacentEpisodesForTesting(
++          AdjacentEpisodes(
++            next: next,
++            nextStatus: QueueNavigationStatus.found,
++            previousStatus: QueueNavigationStatus.boundary,
++          ),
++        );
++        final power = tester.element(find.byType(PlexVideoControls).first).read<PcShutdown>();
++        expect(power.active, isFalse);
++        power.afterVideo();
++        fakePlayer.setPosition(fakePlayer.state.duration);
++        fakePlayer.emitPlaying(false);
++        fakePlayer.setCompleted(true);
++        state.debugCompleteVideoForTesting();
++        state.debugCompleteVideoForTesting();
++        await tester.pump();
++        await tester.pump(const Duration(milliseconds: 500));
++        expect(find.byType(PcShutdownWarning), findsOneWidget);
++        expect(state.debugPlayNextPromptVisibleForTesting, isFalse);
++        expect(fakePlayer.openCalls, 0);
++        await tester.tap(find.widgetWithText(FilledButton, ShutdownStrings.current.cancel));
++        await tester.pump();
++        await tester.pump(const Duration(seconds: 1));
++        expect(power.active, isFalse);
++        expect(find.byType(PcShutdownWarning), findsNothing);
++        expect(fakePlayer.openCalls, 0);
++      },
++    );
++  }, skip: !Platform.isWindows);
++
++  testWidgets('Windows shutdown waits for Plex at EOF and confirms the current video progress', (tester) async {
++    await initializeDateFormatting();
++    await tester.binding.setSurfaceSize(const Size(1440, 900));
++    addTearDown(() => tester.binding.setSurfaceSize(null));
++    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
++    const channel = MethodChannel('window_manager');
++    messenger.setMockMethodCallHandler(channel, (call) async => call.method == 'isVisible');
++    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
++    for (final name in ['methods', 'events']) {
++      final media = MethodChannel('com.edde746.os_media_controls/$name');
++      messenger.setMockMethodCallHandler(media, (call) async => null);
++      addTearDown(() => messenger.setMockMethodCallHandler(media, null));
++    }
++    await SettingsService.instance.write(SettingsService.autoPlayNextEpisode, true);
++    await SettingsService.instance.write(SettingsService.playNextCountdown, 0);
++    await withMockPlayerChannels(
++      methodChannelName: 'com.plezy/mpv_player',
++      eventChannelName: 'com.plezy/mpv_player/events',
++      testBody: () async {
++        PlexApiCache.initialize(db);
++        final stops = <http.Request>[];
++        final gate = Completer<void>();
++        final client = testPlexClient(
++          serverId: ServerId('srv-1'),
++          handler: (request) async {
++            if (request.url.path == '/:/timeline' && request.url.queryParameters['state'] == 'stopped') {
++              stops.add(request);
++              await gate.future;
++            }
++            return http.Response(
++              '{"MediaContainer":{"size":0,"Metadata":[]}}',
++              200,
++              headers: {'content-type': 'application/json'},
++            );
++          },
++        );
++        final screen = await pumpReloadScreen(tester, client: client);
++        final state = screen.key.currentState!;
++        final fakePlayer = screen.player;
++        await state.debugWirePlayerStreamsForTesting();
++        fakePlayer.emitPlaybackRestart();
++        await state.debugMarkPlaybackStartedForTesting();
++        unawaited(state.debugInitializeServicesForTesting());
++        await tester.pump();
++        await tester.pump(const Duration(milliseconds: 400));
++        final power = tester.element(find.byType(PlexVideoControls).first).read<PcShutdown>();
++        expect(power.active, isFalse);
++        power.afterVideo();
++        fakePlayer.setPosition(fakePlayer.state.duration);
++        fakePlayer.emitPlaying(false);
++        fakePlayer.setCompleted(true);
++        state.debugCompleteVideoForTesting();
++        state.debugCompleteVideoForTesting();
++        await tester.pump();
++        await tester.pump(const Duration(milliseconds: 500));
++        expect(find.byType(PcShutdownWarning), findsOneWidget);
++        expect(state.debugPlayNextPromptVisibleForTesting, isFalse);
++        expect(fakePlayer.openCalls, 0);
++        final warning = tester.widget<PcShutdownWarning>(find.byType(PcShutdownWarning));
++        bool? saved;
++        unawaited(
++          warning.saveProgress().then((value) {
++            saved = value;
++          }),
++        );
++        await tester.pump(const Duration(milliseconds: 100));
++        expect(saved, isNull);
++        expect(stops, hasLength(1));
++        expect(stops.single.url.queryParameters['time'], '2400000');
++        gate.complete();
++        await tester.pump(const Duration(milliseconds: 300));
++        expect(saved, isTrue);
++        expect(stops, hasLength(1));
++        await tester.tap(find.widgetWithText(FilledButton, ShutdownStrings.current.cancel));
++        await tester.pump();
++        await tester.pump(const Duration(seconds: 1));
++        expect(power.active, isFalse);
++        expect(find.byType(PcShutdownWarning), findsNothing);
++        expect(fakePlayer.openCalls, 0);
++      },
++    );
++  }, skip: !Platform.isWindows);
++
+   group('TV background suspend', () {
+     testWidgets('a suspend under the Play Next prompt restores the prompt and its countdown', (tester) async {
+       TvDetectionService.debugSetAppleTVOverride(true);
+diff --git a/test/services/pc_shutdown_test.dart b/test/services/pc_shutdown_test.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..da73f78f0898b0024aa04a67c8cb47893d5348ac
+--- /dev/null
++++ b/test/services/pc_shutdown_test.dart
+@@ -0,0 +1,67 @@
++import 'package:fake_async/fake_async.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:plezy/services/pc_shutdown.dart';
++import 'package:plezy/services/sleep_timer_service.dart';
++
++void main() {
++  for (final n in [15, 30, 60, 90, 120]) {
++    test('shutdown $n minutes includes a 30 second warning', () {
++      fakeAsync((async) {
++        var warnings = 0;
++        final power = PcShutdown(onWarning: () => warnings++, now: () => DateTime.utc(2026).add(async.elapsed));
++        expect(power.active, isFalse);
++        expect(power.handleEnd(), isFalse);
++        power.schedule(n);
++        expect(power.remaining, Duration(minutes: n));
++        async.elapse(Duration(minutes: n) - const Duration(seconds: 31));
++        expect(warnings, 0);
++        expect(power.remaining, const Duration(seconds: 31));
++        async.elapse(const Duration(seconds: 1));
++        expect(warnings, 1);
++        expect(power.warning, isTrue);
++        expect(power.handleEnd(), isTrue);
++        expect(warnings, 1);
++        power.cancel();
++        expect(power.active, isFalse);
++        power.dispose();
++      });
++    });
++  }
++  test('EOF fires exactly once, blocks next, and is separate from Sleep Timer', () {
++    fakeAsync((async) {
++      final sleep = SleepTimerService();
++      sleep.armEndOfVideo();
++      var count = 0;
++      final power = PcShutdown(onWarning: () => count++);
++      power.afterVideo();
++      expect(power.atEnd, isTrue);
++      expect(power.handleEnd(), isTrue);
++      expect(power.handleEnd(), isTrue);
++      expect(count, 1);
++      expect(sleep.isEndOfVideoMode, isTrue);
++      power.cancel();
++      expect(power.handleEnd(), isFalse);
++      expect(sleep.isEndOfVideoMode, isTrue);
++      sleep.cancelTimer();
++      power.dispose();
++    });
++  });
++  test('replacement, cancellation and route disposal invalidate all pending triggers', () {
++    fakeAsync((async) {
++      var count = 0;
++      final power = PcShutdown(onWarning: () => count++, now: () => DateTime.utc(2026).add(async.elapsed));
++      power.schedule(15);
++      power.afterVideo();
++      async.elapse(const Duration(minutes: 16));
++      power.cancel();
++      expect(power.handleEnd(), isFalse);
++      power.schedule(30);
++      power.cancel();
++      async.elapse(const Duration(hours: 2));
++      power.schedule(15);
++      power.dispose();
++      async.elapse(const Duration(hours: 2));
++      expect(count, 0);
++    });
++  });
++}
+diff --git a/test/services/pc_shutdown_widgets_test.dart b/test/services/pc_shutdown_widgets_test.dart
+new file mode 100644
+index 0000000000000000000000000000000000000000..ffe8dd8bfbc283ae5c480189a212d92ca206adc0
+--- /dev/null
++++ b/test/services/pc_shutdown_widgets_test.dart
+@@ -0,0 +1,173 @@
++import 'dart:async';
++import 'package:flutter/material.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:provider/provider.dart';
++import 'package:plezy/i18n/pc_shutdown_strings.dart';
++import 'package:plezy/i18n/strings.g.dart';
++import 'package:plezy/mpv/mpv.dart';
++import 'package:plezy/services/pc_shutdown.dart';
++import 'package:plezy/widgets/overlay_sheet.dart';
++import 'package:plezy/widgets/video_controls/widgets/pc_shutdown_controls.dart';
++
++class _Video implements Player {
++  @override
++  PlayerState get state =>
++      const PlayerState(position: Duration(minutes: 10), duration: Duration(minutes: 40), rate: 1.5);
++  @override
++  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
++}
++
++Future<void> _open(
++  WidgetTester tester,
++  Future<bool> Function() save,
++  Future<void> Function() submit, {
++  bool Function()? valid,
++}) async {
++  await tester.pumpWidget(
++    MaterialApp(
++      home: Builder(
++        builder: (context) => Scaffold(
++          body: FilledButton(
++            onPressed: () => showDialog<bool>(
++              context: context,
++              barrierDismissible: false,
++              builder: (_) => PcShutdownWarning(isValid: valid ?? () => true, saveProgress: save, request: submit),
++            ),
++            child: const Text('Open'),
++          ),
++        ),
++      ),
++    ),
++  );
++  await tester.tap(find.text('Open'));
++  await tester.pump();
++  await tester.pump(const Duration(milliseconds: 300));
++}
++
++void main() {
++  testWidgets('a full warning precedes progress and shutdown, and submission happens once', (tester) async {
++    final events = <String>[];
++    final saved = Completer<bool>();
++    await _open(
++      tester,
++      () {
++        events.add('save');
++        return saved.future;
++      },
++      () async {
++        events.add('submit');
++      },
++    );
++    expect(find.text(ShutdownStrings.current.countdown(30)), findsOneWidget);
++    await tester.pump(const Duration(seconds: 29));
++    expect(find.text(ShutdownStrings.current.countdown(1)), findsOneWidget);
++    expect(events, isEmpty);
++    await tester.pump(const Duration(seconds: 1));
++    expect(events, ['save']);
++    expect(find.text(ShutdownStrings.current.saving), findsOneWidget);
++    saved.complete(true);
++    await tester.pumpAndSettle();
++    expect(events, ['save', 'submit']);
++    expect(find.byType(PcShutdownWarning), findsNothing);
++  });
++  testWidgets('cancel one second before expiry prevents even the final report', (tester) async {
++    var called = false;
++    await _open(tester, () async => called = true, () async {
++      called = true;
++    });
++    await tester.pump(const Duration(seconds: 29));
++    await tester.tap(find.text(ShutdownStrings.current.cancel));
++    await tester.pumpAndSettle();
++    await tester.pump(const Duration(minutes: 1));
++    expect(called, isFalse);
++  });
++  testWidgets('cancel during server I/O prevents a late acknowledgment from shutting down', (tester) async {
++    var called = false;
++    final saved = Completer<bool>();
++    await _open(tester, () => saved.future, () async {
++      called = true;
++    });
++    await tester.pump(const Duration(seconds: 30));
++    await tester.tap(find.text(ShutdownStrings.current.cancel));
++    saved.complete(true);
++    await tester.pumpAndSettle();
++    expect(called, isFalse);
++  });
++  for (final failure in ['rejected', 'timeout', 'exception', 'invalidated', 'OS refusal']) {
++    testWidgets('handles $failure without a second attempt', (tester) async {
++      var submissions = 0;
++      var valid = true;
++      await _open(
++        tester,
++        () async {
++          if (failure == 'timeout') return Completer<bool>().future;
++          if (failure == 'exception') throw StateError('offline');
++          if (failure == 'invalidated') valid = false;
++          return failure != 'rejected';
++        },
++        () async {
++          submissions++;
++          throw StateError('rejected');
++        },
++        valid: () => valid,
++      );
++      await tester.pump(const Duration(seconds: 30));
++      await tester.pump(const Duration(seconds: 21));
++      await tester.pumpAndSettle();
++      expect(submissions, failure == 'OS refusal' ? 1 : 0);
++      if (failure == 'invalidated') {
++        expect(find.byType(PcShutdownWarning), findsNothing);
++      } else {
++        expect(
++          find.text(failure == 'OS refusal' ? ShutdownStrings.current.failed : ShutdownStrings.current.syncError),
++          findsOneWidget,
++        );
++        await tester.tap(find.text(ShutdownStrings.current.close));
++        await tester.pumpAndSettle();
++      }
++    });
++  }
++  for (final lang in [AppLocale.en, AppLocale.pl]) {
++    testWidgets('power menu, status, cancellation and end estimate in ${lang.name}', (tester) async {
++      await tester.runAsync(() => LocaleSettings.setLocale(lang));
++      final s = ShutdownStrings.current;
++      final plan = PcShutdown(onWarning: () {}, now: () => DateTime.utc(2026));
++      await tester.pumpWidget(
++        MaterialApp(
++          home: Scaffold(
++            body: OverlaySheetHost(
++              child: ChangeNotifierProvider<PcShutdown>.value(
++                value: plan,
++                child: Center(child: PcShutdownButton(player: _Video())),
++              ),
++            ),
++          ),
++        ),
++      );
++      expect(s.title, lang == AppLocale.pl ? 'Wyłącz komputer' : 'Shut down computer');
++      await tester.tap(find.byType(IconButton).first);
++      await tester.pumpAndSettle();
++      for (final n in PcShutdown.minutes) {
++        expect(find.text(s.inMinutes(n)), findsOneWidget);
++      }
++      expect(find.text(s.end), findsOneWidget);
++      await tester.tap(find.text(s.inMinutes(90)));
++      await tester.pumpAndSettle();
++      expect(plan.selectedMinutes, 90);
++      expect(find.text('1:30:00'), findsOneWidget);
++      await tester.tap(find.byType(IconButton).first);
++      await tester.pumpAndSettle();
++      await tester.tap(find.text(s.cancel));
++      await tester.pumpAndSettle();
++      expect(plan.active, isFalse);
++      await tester.tap(find.byType(IconButton).first);
++      await tester.pumpAndSettle();
++      await tester.tap(find.text(s.end));
++      await tester.pumpAndSettle();
++      expect(plan.atEnd, isTrue);
++      expect(find.text('≈ 20:30'), findsOneWidget);
++      await tester.pumpWidget(const SizedBox.shrink());
++      plan.dispose();
++    });
++  }
++}
+diff --git a/test/services/playback_progress_tracker_test.dart b/test/services/playback_progress_tracker_test.dart
+index 6e1f0d8a1102ad589203edf47ebc61941888e769..aa04610e0e46f2a035268dd1c91aafdadf5d2ff6 100644
+--- a/test/services/playback_progress_tracker_test.dart
++++ b/test/services/playback_progress_tracker_test.dart
+@@ -1,4 +1,6 @@
+ import 'dart:async';
++import 'dart:io';
++import 'package:http/io_client.dart';
+ import 'package:plezy/media/ids.dart';
+ 
+ import 'package:drift/native.dart';
+@@ -15,11 +17,13 @@ import 'package:plezy/mpv/mpv.dart';
+ import 'package:plezy/services/multi_server_manager.dart';
+ import 'package:plezy/services/offline_watch_sync_service.dart';
+ import 'package:plezy/services/playback_progress_tracker.dart';
++import 'package:plezy/services/plex_api_cache.dart';
+ import 'package:plezy/services/plex_client.dart';
+ import 'package:plezy/utils/watch_state_notifier.dart';
+ import 'package:plezy/utils/active_client_scope.dart';
+ 
+ import '../test_helpers/prefs.dart';
++import '../test_helpers/backend_client_fixtures.dart';
+ import '../test_helpers/media_items.dart';
+ import '../test_helpers/playback_report_fakes.dart';
+ 
+@@ -348,9 +352,81 @@ MediaItem _meta({
+   viewOffsetMs: viewOffsetMs,
+ );
+ 
++// A real loopback transport for one test. No external server or account involved.
++class _LoopbackOverrides extends HttpOverrides {}
++
+ void main() {
+   setUp(resetSharedPreferencesForTest);
+ 
++  group('shutdown progress acknowledgement', () {
++    test('only an accepted Plex timeline can authorize shutdown after an HTTP error', () async {
++      final db = AppDatabase.forTesting(NativeDatabase.memory());
++      PlexApiCache.initialize(db);
++      addTearDown(db.close);
++      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
++      addTearDown(() => server.close(force: true));
++      final requests = <HttpRequest>[];
++      var accept = false;
++      server.listen((request) async {
++        requests.add(request);
++        await request.drain<void>();
++        request.response.statusCode = accept ? 200 : 503;
++        await request.response.close();
++      });
++      final client = testPlexClient(
++        serverId: ServerId('srv'),
++        baseUrl: 'http://127.0.0.1:${server.port}',
++        httpClient: IOClient(_LoopbackOverrides().createHttpClient(null)..findProxy = (_) => 'DIRECT'),
++      );
++      addTearDown(client.close);
++      final player = _FakePlayer(position: const Duration(seconds: 45), duration: const Duration(seconds: 100));
++      final tracker = PlaybackProgressTracker(client: client, metadata: _meta(), player: player);
++      addTearDown(tracker.dispose);
++      await tracker.sendStoppedProgressOnce();
++      expect(requests, isNotEmpty);
++      expect(tracker.shutdownProgressConfirmed, isFalse);
++      accept = true;
++      await tracker.sendProgress('stopped');
++      expect(tracker.shutdownProgressConfirmed, isTrue);
++      final last = requests.last;
++      expect(last.method, 'POST');
++      expect(last.uri.path, '/:/timeline');
++      expect(last.uri.queryParameters['ratingKey'], '42');
++      expect(last.uri.queryParameters['state'], 'stopped');
++      expect(last.uri.queryParameters['time'], '45000');
++      expect(last.uri.queryParameters['duration'], '100000');
++    });
++
++    test('a failed Plex report cannot count as a saved position, a delivered retry can', () async {
++      final client = _FakePlexClient()..throwOnNextCall = StateError('offline');
++      final player = _FakePlayer(position: const Duration(seconds: 45), duration: const Duration(seconds: 100));
++      final tracker = PlaybackProgressTracker(client: client, metadata: _meta(), player: player);
++      addTearDown(tracker.dispose);
++      expect(tracker.shutdownProgressConfirmed, isFalse);
++      await tracker.sendStoppedProgressOnce();
++      expect(tracker.shutdownProgressConfirmed, isFalse);
++      await tracker.sendProgress('stopped');
++      expect(tracker.shutdownProgressConfirmed, isTrue);
++      expect(client.updateProgressCalls.single.time, 45000);
++      tracker.resumeAfterStoppedReport();
++      expect(tracker.shutdownProgressConfirmed, isFalse);
++    });
++
++    test('EOF and shutdown await one stopped report and the watched mark', () async {
++      final client = _FakePlexClient();
++      final player = _FakePlayer(position: const Duration(seconds: 99), duration: const Duration(seconds: 100));
++      final tracker = PlaybackProgressTracker(client: client, metadata: _meta(), player: player);
++      addTearDown(tracker.dispose);
++      await Future.wait([
++        tracker.sendStoppedProgressOnce(positionOverride: player.state.duration),
++        tracker.sendStoppedProgressOnce(),
++      ]);
++      expect(tracker.shutdownProgressConfirmed, isTrue);
++      expect(client.updateProgressCalls.single.time, 100000);
++      expect(client.markWatchedCalls, ['42']);
++    });
++  });
++
+   group('constructor assertions', () {
+     test('offline=true requires offlineWatchService', () {
+       expect(
+diff --git a/windows/runner/CMakeLists.txt b/windows/runner/CMakeLists.txt
+index 8a83daa012c9f78537c5aa432c3219b701cba9f2..0089d32fa7834238112a345f3ae8fe46d391f45b 100644
+--- a/windows/runner/CMakeLists.txt
++++ b/windows/runner/CMakeLists.txt
+@@ -3,6 +3,7 @@ project(runner LANGUAGES CXX)
+ 
+ add_executable(${BINARY_NAME} WIN32
+   "flutter_window.cpp"
++  "audio_sync_devices.cpp"
+   "main.cpp"
+   "utils.cpp"
+   "win32_window.cpp"
+@@ -15,6 +16,7 @@ add_executable(${BINARY_NAME} WIN32
+ )
+ 
+ apply_standard_settings(${BINARY_NAME})
++set_source_files_properties(audio_sync_devices.cpp PROPERTIES COMPILE_OPTIONS "/utf-8")
+ 
+ target_precompile_headers(${BINARY_NAME} PRIVATE "pch.h")
+ 
+@@ -32,7 +34,7 @@ target_compile_features(simdutf PUBLIC cxx_std_17)
+ target_compile_options(simdutf PRIVATE /W0)
+ 
+ target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app flutter_wrapper_plugin)
+-target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "comctl32.lib" "dxgi.lib")
++target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "comctl32.lib" "dxgi.lib" "ole32.lib" "propsys.lib" "uuid.lib")
+ target_link_libraries(${BINARY_NAME} PRIVATE "${MPV_LIB_DIR}/libmpv.dll.a")
+ target_link_libraries(${BINARY_NAME} PRIVATE simdutf)
+ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
+diff --git a/windows/runner/Runner.rc b/windows/runner/Runner.rc
+index c1b6c6d9566f3520b9bdf7071662148dbc8ca8e6..74d1eef781d01ee03cfee0f305746f1c67f0414d 100644
+--- a/windows/runner/Runner.rc
++++ b/windows/runner/Runner.rc
+@@ -92,12 +92,12 @@ BEGIN
+         BLOCK "040904e4"
+         BEGIN
+             VALUE "CompanyName", "com.edde746" "\0"
+-            VALUE "FileDescription", "Plezy" "\0"
++            VALUE "FileDescription", "Plezy Audio Sync Edition" "\0"
+             VALUE "FileVersion", VERSION_AS_STRING "\0"
+-            VALUE "InternalName", "Plezy" "\0"
++            VALUE "InternalName", "Plezy Audio Sync Edition" "\0"
+             VALUE "LegalCopyright", "Copyright (C) 2025 edde746. All rights reserved." "\0"
+             VALUE "OriginalFilename", "Plezy.exe" "\0"
+-            VALUE "ProductName", "Plezy" "\0"
++            VALUE "ProductName", "Plezy Audio Sync Edition" "\0"
+             VALUE "ProductVersion", VERSION_AS_STRING "\0"
+         END
+     END
+diff --git a/windows/runner/audio_sync_devices.cpp b/windows/runner/audio_sync_devices.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..68a71bf668dc33d864cdff52f30733ebf09d0aba
+--- /dev/null
++++ b/windows/runner/audio_sync_devices.cpp
+@@ -0,0 +1,196 @@
++#include "audio_sync_devices.h"
++
++#include <atomic>
++#include <audiopolicy.h>
++#include <initguid.h>
++#include <functiondiscoverykeys_devpkey.h>
++#include <propvarutil.h>
++#include <flutter/standard_method_codec.h>
++#include "utils.h"
++
++using Microsoft::WRL::ComPtr;
++using flutter::EncodableValue;
++using flutter::EncodableMap;
++using flutter::EncodableList;
++
++class AudioSyncDevices::Notifications final : public IMMNotificationClient {
++ public:
++  explicit Notifications(HWND window) : window_(window) {}
++  void Detach() { window_.store(nullptr); }
++  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
++    if (!out) return E_POINTER;
++    *out = nullptr;
++    if (iid == __uuidof(IUnknown) || iid == __uuidof(IMMNotificationClient)) {
++      *out = static_cast<IMMNotificationClient*>(this);
++      AddRef();
++      return S_OK;
++    }
++    return E_NOINTERFACE;
++  }
++  ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
++  ULONG STDMETHODCALLTYPE Release() override {
++    ULONG remaining = --refs_;
++    if (!remaining) delete this;
++    return remaining;
++  }
++  HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole, LPCWSTR) override {
++    if (flow == eRender) Post();
++    return S_OK;
++  }
++  HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { Post(); return S_OK; }
++  HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { Post(); return S_OK; }
++  HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { Post(); return S_OK; }
++  HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { Post(); return S_OK; }
++ private:
++  void Post() {
++    if (HWND window = window_.load()) PostMessageW(window, kChanged, 0, 0);
++  }
++  std::atomic<ULONG> refs_{1};
++  std::atomic<HWND> window_;
++};
++
++namespace {
++std::string DeviceId(IMMDevice* device) {
++  LPWSTR id = nullptr;
++  if (FAILED(device->GetId(&id))) return {};
++  std::string result = Utf8FromUtf16(id);
++  CoTaskMemFree(id);
++  return result;
++}
++
++std::string FriendlyName(IMMDevice* device) {
++  ComPtr<IPropertyStore> store;
++  if (FAILED(device->OpenPropertyStore(STGM_READ, &store))) return {};
++  PROPVARIANT value;
++  PropVariantInit(&value);
++  std::string name;
++  if (SUCCEEDED(store->GetValue(PKEY_Device_FriendlyName, &value)) && value.vt == VT_LPWSTR)
++    name = Utf8FromUtf16(value.pwszVal);
++  PropVariantClear(&value);
++  return name;
++}
++
++// Windows mixer routing may differ from the default, so ask the endpoint's
++// session manager whether this process actually has an active session there.
++bool HasActiveOwnSession(IMMDevice* device) {
++  ComPtr<IAudioSessionManager2> manager;
++  if (FAILED(device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr,
++                              reinterpret_cast<void**>(manager.GetAddressOf())))) return false;
++  ComPtr<IAudioSessionEnumerator> sessions;
++  if (FAILED(manager->GetSessionEnumerator(&sessions))) return false;
++  int count = 0;
++  if (FAILED(sessions->GetCount(&count))) return false;
++  for (int i = 0; i < count; ++i) {
++    ComPtr<IAudioSessionControl> control;
++    ComPtr<IAudioSessionControl2> control2;
++    AudioSessionState state;
++    DWORD pid = 0;
++    if (SUCCEEDED(sessions->GetSession(i, &control)) &&
++        SUCCEEDED(control.As(&control2)) &&
++        SUCCEEDED(control->GetState(&state)) && state == AudioSessionStateActive &&
++        SUCCEEDED(control2->GetProcessId(&pid)) && pid == GetCurrentProcessId()) return true;
++  }
++  return false;
++}
++}
++
++AudioSyncDevices::AudioSyncDevices(HWND window, flutter::BinaryMessenger* messenger) {
++  if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
++                                 IID_PPV_ARGS(enumerator_.GetAddressOf())))) {
++    notifications_.Attach(new Notifications(window));
++    if (FAILED(enumerator_->RegisterEndpointNotificationCallback(notifications_.Get())))
++      notifications_.Reset();
++  }
++  channel_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
++      messenger, "plezy/audio_sync_devices", &flutter::StandardMethodCodec::GetInstance());
++  channel_->SetMethodCallHandler([this](const auto& call, auto result) {
++    if (call.method_name() == "snapshot") {
++      result->Success(Snapshot());
++    } else if (call.method_name() == "confirmImport") {
++      const bool polish = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_POLISH;
++      const int answer = MessageBoxW(nullptr,
++          polish ? L"Zaimportować ustawienia, połączenia z serwerami i dane logowania z istniejącej instalacji Plezy?\n\n"
++                   L"Oryginalny profil pozostanie bez zmian. Pobrane pliki nie zostaną zaimportowane."
++                 : L"Import settings, server connections and sign-in information from the existing Plezy installation?\n\n"
++                   L"The original profile remains unchanged. Downloaded files are not imported.",
++          L"Plezy Audio Sync Edition", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND);
++      if (answer != IDYES) {
++        result->Success(EncodableValue("no"));
++        return;
++      }
++      while (!import_lease_) {
++        HANDLE lease = CreateMutexW(nullptr, TRUE, L"com.edde746.Plezy.SingleInstance");
++        DWORD error = GetLastError();
++        if (lease && error != ERROR_ALREADY_EXISTS) {
++          import_lease_ = lease;
++          break;
++        }
++        if (lease) CloseHandle(lease);
++        if (MessageBoxW(nullptr, polish ? L"Zamknij oryginalne Plezy (także proces w tle), następnie kliknij Ponów próbę."
++                                        : L"Close the original Plezy (including any background process), then click Retry.",
++                        L"Plezy Audio Sync Edition", MB_RETRYCANCEL | MB_ICONWARNING | MB_SETFOREGROUND) != IDRETRY) {
++          result->Success(EncodableValue("no"));
++          return;
++        }
++      }
++      result->Success(EncodableValue("yes"));
++    } else if (call.method_name() == "finishImport") {
++      if (import_lease_) {
++        ReleaseMutex(import_lease_);
++        CloseHandle(import_lease_);
++        import_lease_ = nullptr;
++      }
++      result->Success();
++    } else {
++      result->NotImplemented();
++    }
++  });
++}
++
++AudioSyncDevices::~AudioSyncDevices() {
++  if (import_lease_) { ReleaseMutex(import_lease_); CloseHandle(import_lease_); }
++  if (notifications_) {
++    static_cast<Notifications*>(notifications_.Get())->Detach();
++    enumerator_->UnregisterEndpointNotificationCallback(notifications_.Get());
++  }
++  notifications_.Reset();
++  channel_->SetMethodCallHandler(nullptr);
++}
++
++void AudioSyncDevices::NotifyChanged() {
++  if (channel_) channel_->InvokeMethod("changed", nullptr);
++}
++
++EncodableValue AudioSyncDevices::Snapshot() {
++  EncodableList devices;
++  std::string default_id;
++  if (enumerator_) {
++    ComPtr<IMMDevice> device;
++    // mpv WASAPI uses the multimedia render endpoint.
++    if (SUCCEEDED(enumerator_->GetDefaultAudioEndpoint(eRender, eMultimedia, &device)))
++      default_id = DeviceId(device.Get());
++    ComPtr<IMMDeviceCollection> collection;
++    if (SUCCEEDED(enumerator_->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection))) {
++      UINT count = 0;
++      if (SUCCEEDED(collection->GetCount(&count))) {
++        for (UINT i = 0; i < count; ++i) {
++          ComPtr<IMMDevice> endpoint;
++          if (FAILED(collection->Item(i, &endpoint))) continue;
++          auto id = DeviceId(endpoint.Get());
++          if (id.empty()) continue;
++          auto name = FriendlyName(endpoint.Get());
++          devices.emplace_back(EncodableMap{
++            {EncodableValue("id"), EncodableValue(id)},
++            {EncodableValue("name"), EncodableValue(name.empty() ? id : name)},
++            {EncodableValue("activeSession"), EncodableValue(HasActiveOwnSession(endpoint.Get()))}
++          });
++        }
++      }
++    }
++  }
++  return EncodableValue(EncodableMap{
++    {EncodableValue("available"), EncodableValue(enumerator_.Get() != nullptr)},
++    {EncodableValue("defaultId"), EncodableValue(default_id)},
++    {EncodableValue("devices"), EncodableValue(devices)}
++  });
++}
+diff --git a/windows/runner/audio_sync_devices.h b/windows/runner/audio_sync_devices.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..a03e6f5485bc92270048c1e00e8156f782266af2
+--- /dev/null
++++ b/windows/runner/audio_sync_devices.h
+@@ -0,0 +1,23 @@
++#pragma once
++#include <windows.h>
++#include <memory>
++#include <mmdeviceapi.h>
++#include <wrl/client.h>
++#include <flutter/encodable_value.h>
++#include <flutter/method_channel.h>
++#include <flutter/binary_messenger.h>
++
++class AudioSyncDevices {
++ public:
++  static constexpr UINT kChanged = WM_APP + 0x5A1;
++  AudioSyncDevices(HWND window, flutter::BinaryMessenger* messenger);
++  ~AudioSyncDevices();
++  void NotifyChanged();
++ private:
++  class Notifications;
++  HANDLE import_lease_ = nullptr;
++  Microsoft::WRL::ComPtr<IMMDeviceEnumerator> enumerator_;
++  Microsoft::WRL::ComPtr<IMMNotificationClient> notifications_;
++  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
++  flutter::EncodableValue Snapshot();
++};
+diff --git a/windows/runner/flutter_window.cpp b/windows/runner/flutter_window.cpp
+index 0ae476e2c9dc3629609b9a14374fa550dc82f8b0..2ff1098250b7620dfae2b5d3c1777eb0641f0815 100644
+--- a/windows/runner/flutter_window.cpp
++++ b/windows/runner/flutter_window.cpp
+@@ -6,7 +6,7 @@
+ #include "mpv/display_mode_manager.h"
+ #include "mpv/mpv_plugin.h"
+ 
+-static constexpr wchar_t kWindowPlacementKey[] = L"Software\\Plezy";
++static constexpr wchar_t kWindowPlacementKey[] = L"Software\\PlezyAudioSync";
+ static constexpr wchar_t kWindowPlacementValue[] = L"WindowPlacement";
+ 
+ static UINT_PTR g_saveTimerId = 0;
+@@ -165,6 +165,7 @@ bool FlutterWindow::OnCreate() {
+       flutter_controller_->engine()->GetRegistrarForPlugin("MpvAudioPlayerPlugin"));
+ 
+   RegisterWindowChannel();
++  audio_sync_devices_ = std::make_unique<AudioSyncDevices>(GetHandle(), flutter_controller_->engine()->messenger());
+ 
+   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+ 
+@@ -197,6 +198,7 @@ void FlutterWindow::OnDestroy() {
+     SaveWindowPlacement(GetHandle());
+   }
+ 
++  audio_sync_devices_.reset();
+   window_channel_ = nullptr;
+ 
+   if (flutter_controller_) {
+@@ -208,6 +210,10 @@ void FlutterWindow::OnDestroy() {
+ 
+ LRESULT
+ FlutterWindow::MessageHandler(HWND hwnd, UINT const message, WPARAM const wparam, LPARAM const lparam) noexcept {
++  if (message == AudioSyncDevices::kChanged) {
++    if (audio_sync_devices_) audio_sync_devices_->NotifyChanged();
++    return 0;
++  }
+   // Give Flutter, including plugins, an opportunity to handle window messages.
+   if (flutter_controller_) {
+     std::optional<LRESULT> result = flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam, lparam);
+diff --git a/windows/runner/flutter_window.h b/windows/runner/flutter_window.h
+index 6a96f7eb1363a5cad4a0932a7f0e3bf2265663ec..6cec0c5965c6c09c983abef3048212c0fef87db7 100644
+--- a/windows/runner/flutter_window.h
++++ b/windows/runner/flutter_window.h
+@@ -9,6 +9,7 @@
+ #include <memory>
+ 
+ #include "win32_window.h"
++#include "audio_sync_devices.h"
+ 
+ class FlutterWindow : public Win32Window {
+  public:
+@@ -22,6 +23,7 @@ class FlutterWindow : public Win32Window {
+ 
+  private:
+   flutter::DartProject project_;
++  std::unique_ptr<AudioSyncDevices> audio_sync_devices_;
+ 
+   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+ 
+diff --git a/windows/runner/main.cpp b/windows/runner/main.cpp
+index a88ec06bf9aac28c39cf0e38503cc53521aa9701..09b7c4997e0a68a6cba2d32846adf78132e04fcb 100644
+--- a/windows/runner/main.cpp
++++ b/windows/runner/main.cpp
+@@ -16,9 +16,9 @@ wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev, _In_ wchar_t* command
+   // created. (On a stock engine the flag is a no-op and compositing breaks.)
+   ::SetEnvironmentVariableW(L"FLUTTER_WINDOWS_DCOMP", L"1");
+ 
+-  HANDLE mutex = CreateMutex(nullptr, TRUE, L"com.edde746.Plezy.SingleInstance");
++  HANDLE mutex = CreateMutex(nullptr, TRUE, L"com.edde746.PlezyAudioSync.SingleInstance");
+   if (GetLastError() == ERROR_ALREADY_EXISTS) {
+-    HWND existing = FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Plezy");
++    HWND existing = FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Plezy Audio Sync Edition");
+     if (existing && IsWindowVisible(existing)) {
+       ShowWindow(existing, SW_RESTORE);
+       SetForegroundWindow(existing);
+@@ -67,7 +67,7 @@ wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev, _In_ wchar_t* command
+   FlutterWindow window(project);
+   Win32Window::Point origin(10, 10);
+   Win32Window::Size size(1280, 720);
+-  if (!window.Create(L"Plezy", origin, size)) {
++  if (!window.Create(L"Plezy Audio Sync Edition", origin, size)) {
+     return EXIT_FAILURE;
+   }
+   window.SetQuitOnClose(true);
+diff --git a/windows/runner/mpv/display_mode_manager.cpp b/windows/runner/mpv/display_mode_manager.cpp
+index abb57d88ba8e940711244c4c1877923fc0d23901..0cdb27c6903b4a41a6fd8deb443e817cc6bb2cf0 100644
+--- a/windows/runner/mpv/display_mode_manager.cpp
++++ b/windows/runner/mpv/display_mode_manager.cpp
+@@ -11,7 +11,7 @@ namespace mpv {
+ 
+ namespace {
+ 
+-constexpr wchar_t kRegistryPath[] = L"Software\\Plezy\\DisplayModeOverride";
++constexpr wchar_t kRegistryPath[] = L"Software\\PlezyAudioSync\\DisplayModeOverride";
+ constexpr wchar_t kRegVersion[] = L"Version";
+ constexpr DWORD kRecoveryVersion = 1;
+ constexpr wchar_t kRegModeDeviceName[] = L"ModeDeviceName";
+diff --git a/windows/shutdown/build.ps1 b/windows/shutdown/build.ps1
+new file mode 100644
+index 0000000000000000000000000000000000000000..fff7c782b48d588cc5fbfe8a41ae41a68d5de823
+--- /dev/null
++++ b/windows/shutdown/build.ps1
+@@ -0,0 +1,28 @@
++# Optional clean build from source on a Windows x64 development machine.
++# Flutter 3.47.1, Visual Studio with Desktop development with C++, Python 3 and NSIS 3.11.
++$ErrorActionPreference = 'Stop'
++Set-Location (Resolve-Path "$PSScriptRoot\..\..")
++function Assert-NativeBuildResult {
++    if ($LASTEXITCODE -ne 0) { throw "Tool exited with code $LASTEXITCODE" }
++}
++$version = (& flutter.bat --version --machine | ConvertFrom-Json)
++if ($version.frameworkVersion -ne '3.47.1') { throw 'Flutter 3.47.1 is required for the pinned DComp engine.' }
++& flutter.bat pub get --enforce-lockfile --no-example
++Assert-NativeBuildResult
++& flutter.bat precache --windows
++Assert-NativeBuildResult
++& "$PWD\windows\tool\install-patched-engine.ps1"
++Assert-NativeBuildResult
++& flutter.bat build windows --release --dart-define=ENABLE_UPDATE_CHECK=false --dart-define=PLEZY_AUDIO_SYNC_EDITION=true --dart-define=GIT_COMMIT=671a0d7b7bf7dacf37dc4a6086b6a9c0734904f7 --dart-define=SENTRY_ENVIRONMENT=github --dart-define=ENABLE_DONATIONS=true --dart-define=SENTRY_DIST=github-windows-x64 --dart-define=SUPPORTER_MODE=msstore --split-debug-info=debug-info/windows-x64
++Assert-NativeBuildResult
++$release = (Resolve-Path 'build\windows\x64\runner\Release').Path
++foreach ($file in @('plezy.exe', 'flutter_windows.dll', 'libmpv-2.dll', 'msvcp140.dll', 'vcruntime140.dll', 'sqlite3.dll', 'data\app.so', 'data\icudtl.dat')) {
++    if (!(Test-Path -LiteralPath "$release\$file" -PathType Leaf)) { throw "Missing $file" }
++}
++Copy-Item LICENSE,TRADEMARKS.md,Shutdown-Edition.txt,Audio-Sync-Edition.txt -Destination $release
++& python "$PSScriptRoot\manifest.py" $release
++Assert-NativeBuildResult
++$destination = (New-Item -ItemType Directory -Force -Path 'build\audio-sync').FullName
++& makensis.exe /INPUTCHARSET UTF8 "/DPAYLOAD=$release" "/DOUTPUT=$destination\Plezy-2.26.0-Audio-Sync-Edition-Setup-x64.exe" "$PSScriptRoot\setup.nsi"
++Assert-NativeBuildResult
++Compress-Archive -Path "$release\*" -DestinationPath "$destination\Plezy-2.26.0-Audio-Sync-Edition-Portable-x64.zip" -Force
+diff --git a/windows/shutdown/manifest.py b/windows/shutdown/manifest.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5fa41813735103099acfb74ebf4bb81e23826c2f
+--- /dev/null
++++ b/windows/shutdown/manifest.py
+@@ -0,0 +1,15 @@
++"""Generate an explicit NSIS uninstall list. Never recurse into personal data."""
++from pathlib import Path
++import sys
++root = Path(sys.argv[1]).resolve()
++assert (root / "plezy.exe").is_file() and (root / "data/app.so").is_file()
++entries = list(root.rglob("*"))
++def local(entry):
++    return str(entry.relative_to(root)).replace("/", "\\").replace("$", "$$")
++with Path(__file__).with_name('shutdown-files.nsh').open('w', encoding='utf-8-sig') as dst:
++    for f in sorted(entries):
++        if f.is_file():
++            print(f'Delete "$INSTDIR\\{local(f)}"',file=dst)
++    for d in sorted(entries,reverse=True):
++        if d.is_dir():
++            print(f'RMDir "$INSTDIR\\{local(d)}"',file=dst)
+diff --git a/windows/shutdown/release/README-AUDIO-SYNC.md b/windows/shutdown/release/README-AUDIO-SYNC.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..6f405c8d58d7525e63a1de549b26e8da8f80065e
+--- /dev/null
++++ b/windows/shutdown/release/README-AUDIO-SYNC.md
+@@ -0,0 +1,5 @@
++The older release scripts in this directory document how Shutdown Edition was
++built. They are retained for provenance. Only frontend.sh is useful for checking
++the Dart front end of Audio Sync Edition. Do NOT package this edition with
++package.py: it reuses the old native Windows runner, which lacks the audio
++device channel and isolated product identity. Use ../build.ps1 instead.
+diff --git a/windows/shutdown/release/aot.cmd b/windows/shutdown/release/aot.cmd
+new file mode 100644
+index 0000000000000000000000000000000000000000..371e2b82a7acdb63f2db7f5f636abb1b736f7683
+--- /dev/null
++++ b/windows/shutdown/release/aot.cmd
+@@ -0,0 +1,4 @@
++@echo off
++rem Use Flutter 3.47.1 windows-x64-release gen_snapshot.exe in this directory.
++gen_snapshot.exe --deterministic --snapshot_kind=app-aot-elf --elf=app.so --strip --dwarf-stack-traces --resolve-dwarf-paths --save-debugging-info=app.symbols app.dill
++exit /b %errorlevel%
+diff --git a/windows/shutdown/release/dependencies.py b/windows/shutdown/release/dependencies.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e04bb916c1bb50661f149394a3c4eaee31331123
+--- /dev/null
++++ b/windows/shutdown/release/dependencies.py
+@@ -0,0 +1,46 @@
++import os,yaml,subprocess,hashlib,sys,json,concurrent.futures as cf,re,shutil
++from pathlib import Path
++root=Path(__file__).resolve().parents[3]
++os.chdir(os.environ["WK"])
++Path('pkg').mkdir(exist_ok=True)
++sdk=Path('flutter-3.47.1').resolve()
++packages=yaml.safe_load((root/'pubspec.lock').read_text())['packages']
++tasks={}
++refs={'plezy':root}
++for k,v in packages.items():
++ s,d=v['source'],v['description']
++ if s=='hosted':
++  refs[k]=Path('pkg',k); tasks[k]=(f'https://pub.dev/api/archives/{k}-{v["version"]}.tar.gz',d['sha256'],False)
++ if s=='sdk':
++  if k=='sky_engine':
++   refs[k]=Path('pkg/sky_engine');tasks[k]=('https://storage.googleapis.com/flutter_infra_release/flutter/'+open('engine').read().strip()+'/sky_engine.zip',None,False)
++  else: refs[k]=sdk/'packages'/k
++ if s=='git':
++  r=d['resolved-ref']; refs[k]=Path('pkg',r,d['path'])
++  tasks[r]=(d['url'].replace('github.com','codeload.github.com')+'/tar.gz/'+r,None,True)
++ if s=='path': refs[k]=root/d['path']
++def get(k):
++ u,sha,strip=tasks[k]; t=Path('pkg',k); z=Path('pkg',k+'.tmp')
++ if (t/'_got').is_file(): return
++ res=subprocess.run(['curl','-sfSL','--retry','2','--max-time','120','-o',str(z),u])
++ if res.returncode or (sha and hashlib.file_digest(open(z,'rb'),'sha256').hexdigest()!=sha):
++  print('FAILED',k,u,flush=True);return
++ t.mkdir(exist_ok=True)
++ if u.endswith('.zip'): subprocess.run(['unzip','-oq',str(z),'-d','pkg'],check=True)
++ else: subprocess.run(['tar','xzf',str(z),'-C',str(t)]+(['--strip-components=1'] if strip else []),check=True)
++ z.unlink()
++ (t/'_got').touch()
++with cf.ThreadPoolExecutor(12) as e: list(e.map(get,tasks))
++print('download done')
++config=[]
++for k,t in sorted(refs.items()):
++ if not (t/'pubspec.yaml').is_file(): raise RuntimeError(f'Missing dependency {k}')
++ info=yaml.safe_load((t/'pubspec.yaml').read_text())
++ assert info['name']==k
++ ver=re.search(r'(\d+\.\d+)',str(info.get('environment',{}).get('sdk','3.0'))).group(1)
++ config.append(dict(name=k,rootUri=t.resolve().as_uri()+'/',packageUri='lib/',languageVersion=ver))
++ win=info.get('flutter',{}).get('plugin',{}).get('platforms',{}).get('windows')
++ if win:print(k,win)
++ if (t/'hook/build.dart').exists():print('hook',k)
++(root/'.dart_tool').mkdir(exist_ok=True)
++(root/'.dart_tool/package_config.json').write_text(json.dumps(dict(configVersion=2,packages=config,flutterRoot=sdk.as_uri(),flutterVersion='3.47.1'),indent=2))
+diff --git a/windows/shutdown/release/frontend.sh b/windows/shutdown/release/frontend.sh
+new file mode 100644
+index 0000000000000000000000000000000000000000..04ad209c8803a632f3d6c2dc0c16a84816d23dfc
+--- /dev/null
++++ b/windows/shutdown/release/frontend.sh
+@@ -0,0 +1,25 @@
++#!/usr/bin/env bash
++set -eu
++: "${WK:?Set WK to the absolute path of the SDK and extracted release inputs}"
++export PATH="$WK/dart-sdk/bin:$PATH"
++cd "$(dirname "$0")/../../.."
++mkdir -p .dart_tool/flutter_build
++reg="$PWD/.dart_tool/flutter_build/dart_plugin_registrant.dart"
++python3 - "$reg" <<'PY'
++import sys
++cls={'device_info_plus':'DeviceInfoPlusWindowsPlugin','file_picker':'FilePickerWindows','package_info_plus':'PackageInfoPlusWindowsPlugin','path_provider_windows':'PathProviderWindows','shared_preferences_windows':'SharedPreferencesWindows','url_launcher_windows':'UrlLauncherWindows','wakelock_plus':'WakelockPlusWindowsPlugin'}
++with open(sys.argv[1],'w') as f:
++ print("import 'dart:io';",file=f)
++ for k in cls: print(f"import 'package:{k}/{k}.dart' as {k};",file=f)
++ print("@pragma('vm:entry-point') class _PluginRegistrant { @pragma('vm:entry-point') static void register() { if (Platform.isWindows) { ",file=f)
++ for k,c in cls.items(): print(f"try {{ {k}.{c}.registerWith(); }} catch (err) {{ print('{k} threw an error: $err'); }}",file=f)
++ print('}}}',file=f)
++PY
++dartaotruntime "$WK/dart-sdk/bin/snapshots/frontend_server_aot.dart.snapshot" \
++ --sdk-root "$WK/flutter_patched_sdk_product/" --target=flutter --no-print-incremental-dependencies \
++ -DENABLE_UPDATE_CHECK=false -DPLEZY_AUDIO_SYNC_EDITION=true -DGIT_COMMIT=671a0d7b7bf7dacf37dc4a6086b6a9c0734904f7 -DSENTRY_ENVIRONMENT=github -DENABLE_DONATIONS=true -DSENTRY_DIST=github-windows-x64 -DSUPPORTER_MODE=msstore \
++ -DFLUTTER_VERSION=3.47.1 -DFLUTTER_CHANNEL=stable -DFLUTTER_GIT_URL=https://github.com/flutter/flutter.git -DFLUTTER_FRAMEWORK_REVISION=6655482ec0 -DFLUTTER_ENGINE_REVISION=5d53178869 -DFLUTTER_DART_VERSION=3.13.1 \
++ -Ddart.vm.profile=false -Ddart.vm.product=true --delete-tostring-package-uri=dart:ui --delete-tostring-package-uri=package:flutter \
++ --aot --tfa --target-os windows --packages "$PWD/.dart_tool/package_config.json" --output-dill "$WK/app.dill" \
++ --source "file://$reg" --source package:flutter/src/dart_plugin_registrant.dart "-Dflutter.dart_plugin_registrant=file://$reg" \
++ --native-assets "$WK/win/data/flutter_assets/NativeAssetsManifest.json" --verbosity=error package:plezy/main.dart
+diff --git a/windows/shutdown/release/package.py b/windows/shutdown/release/package.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..fec71363bad8a0e2d3ddba1e215cf313f860752c
+--- /dev/null
++++ b/windows/shutdown/release/package.py
+@@ -0,0 +1,56 @@
++import os,sys,hashlib,shutil,struct,zipfile,subprocess
++from pathlib import Path
++r=Path(__file__).resolve().parents[3]
++os.chdir(os.environ['WK'])
++base=Path('win')
++out=Path('dist')
++out.mkdir(exist_ok=True)
++app=Path('portable')
++font='data/flutter_assets/packages/material_symbols_icons/lib/fonts/MaterialSymbolsRounded.ttf'
++def sha(p):return hashlib.file_digest(open(p,'rb'),'sha256').hexdigest()
++def arch(p):
++ with open(p,'rb') as f:
++  assert f.read(2)==b'MZ',p
++  f.seek(60);pe=struct.unpack('<I',f.read(4))[0];f.seek(pe)
++  assert f.read(6)==b'PE\x00\x00\x64\x86',p
++assert sha('win.7z')=='a7d742d47cb74082561c03fdd31fb527235b1b744311179fe026b8b892bb1f05'
++assert sha(base/'data/app.so')=='ab9de8a64128b99922f158582eeff17e4a802182e4fc912819b6b1f5d83b7bb6'
++assert Path('MaterialSymbolsRounded.ttf').is_file() and Path('app.so').is_file()
++assert not app.exists()
++shutil.copytree(base,app,copy_function=shutil.copy2)
++for src,dest in [('MaterialSymbolsRounded.ttf',font),('app.so','data/app.so')]:
++ if (app/dest).exists(): (app/dest).unlink()
++ if Path(src).is_file():shutil.copyfile(src,app/dest)
++for n in ('LICENSE','TRADEMARKS.md','Shutdown-Edition.txt'):shutil.copy(r/n,app/n)
++for f in app.glob('*'):
++ if f.suffix.lower() in ['.dll','.exe']:arch(f)
++for f in base.rglob('*'):
++ k=f.relative_to(base)
++ if f.is_file() and k.as_posix() not in [font,'data/app.so']:assert sha(f)==sha(app/k)
++aot=(app/'data/app.so').read_bytes()
++assert aot.startswith(b'\x7fELF\x02') and aot[18:20]==b'\x3e\x00' and len(aot)>20000000
++assert b'0451907c2eaa8467e848c0067bfe8ed4product' in aot and b'x64 windows no-compressed-pointers' in aot
++assert aot!=(base/'data/app.so').read_bytes()
++for s in ('shutdown.exe','Cancel shutdown','Anuluj wyłączenie','pcShutdown','x64 windows','package:sqlite3/src/ffi/libsqlite3.g.dart'):
++ assert s.encode() in aot or s.encode('utf-16le') in aot,s
++print('AOT, Windows ABI, PL/EN and native library checks passed.')
++target=out/'Plezy-2.26.0-Shutdown-Edition-Portable-x64.zip'
++hashes=Path('entries.sha256')
++with hashes.open('w') as lines, zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED,compresslevel=7) as z:
++ for f in sorted(app.rglob('*')):
++  if f.is_file():
++   k=f.relative_to(app).as_posix()
++   z.write(f,k)
++   lines.write(sha(f)+'  '+k+'\n')
++with zipfile.ZipFile(target) as z:
++ assert not z.testzip()
++ assert 'plezy.exe' in z.namelist()
++ assert len(z.infolist())==111
++ print(len(z.infolist()),'files',sha(target))
++
++nsis = r / 'windows/shutdown'
++subprocess.run([sys.executable, str(nsis/'manifest.py'), str(app.resolve())], check=True)
++setup = (out / 'Plezy-2.26.0-Shutdown-Edition-Setup-x64.exe').resolve()
++subprocess.run(['makensis','-INPUTCHARSET','UTF8','-DPAYLOAD='+str(app.resolve()),'-DOUTPUT='+str(setup),str(nsis/'setup.nsi')],check=True)
++arch(setup)
++print(sha(setup),setup.name)
+diff --git a/windows/shutdown/release/portable.sha256 b/windows/shutdown/release/portable.sha256
+new file mode 100644
+index 0000000000000000000000000000000000000000..a29b25a4a0d18177ae2f896f9a98c95da07fe721
+--- /dev/null
++++ b/windows/shutdown/release/portable.sha256
+@@ -0,0 +1,111 @@
++3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  LICENSE
++2abaeacf848122b5c2cb1b20b74000554b2a3072103c671e3401e876d278a093  Shutdown-Edition.txt
++917d542adbafcf12d441472cef567538ddb864bc6087f078302aa9696eb05189  TRADEMARKS.md
++404deb98dabf3e54bf9070d59676b31d69a3da2f9f6e56bdf09ad315c04c718c  VulkanRT-License.txt
++94f66b6e8d2e55c0c0aa26553ab4362f3ba81c5f174b9054f50977018a5d2807  WinSparkle.dll
++317dd9c3198cdf18e992a0237d11f5d1959792f2bb9b091955e559c2805b7bb4  auto_updater_windows_plugin.dll
++54716f0738af891f283d213b5c8d11b25896bb8ee3097d301eae718560cf974e  concrt140.dll
++cb272844a83b87ebfca53094b41f5177144daacf3248fa9c5a5e333c4c114cab  connectivity_plus_plugin.dll
++6a76b5c22cdaeed42c0f17df0b82083c5ca35ecfedfc43dfe4a6f36d1aa753c4  dartjni.dll
++bc032097b282138b7888ae7452eff6331900b35f357dedda9c3e304dde21060a  data/app.so
++e1f0833a40b883db1b6ace30e7f94a9438eb5909b0e5e0af43a80d0e459d70fb  data/flutter_assets/AssetManifest.bin
++ead2e6a75bf5c3f531cfb65f1713b2fea2534ea137102fe08abab36fd13dc738  data/flutter_assets/FontManifest.json
++56267ab0d46221fc5cfffaf71d3a72218eb2f98a024058a8b838222a6cb754e6  data/flutter_assets/NOTICES.Z
++4ac70f7d67abb2ffc105d2cabfdee68c9aa138d132107e5be4949c539f7ce379  data/flutter_assets/NativeAssetsManifest.json
++9b184518563145c77faf52657ed7724185e5a4758040fa7cbb74a1a7d24acaf1  data/flutter_assets/assets/anilist_mark.svg
++50b6bcafe9bb0fc9d545058c604a3d0eeccb4a1e8665aa64eacb762239c741e9  data/flutter_assets/assets/app_icons/previews/crt.webp
++e79090316961fdd75e0fb28b11487a4ba0c11d560f4fb143e1d8822c383459dd  data/flutter_assets/assets/app_icons/previews/default-androidtv.webp
++f1e97085d67213aded6eeab3c7828d6c29645c52e56ac7f098f8eb26bd2915b1  data/flutter_assets/assets/app_icons/previews/default-tvos.webp
++31c4a02984614ec6f079871eaa14d097e063276f4789e5a0ef1bca73bb0844e1  data/flutter_assets/assets/app_icons/previews/ember.webp
++1e7482c45d671453c6393e78229075878c9e9c8e034ff0ac257ee660dc97398d  data/flutter_assets/assets/app_icons/previews/facet.webp
++da250cc5c91b7804718392ea0a25455ac42b7968bb3350c6e66527e56eaa2a89  data/flutter_assets/assets/app_icons/previews/glass.webp
++c450915c998d09788be0ff6fc928f13137d3d5c02302ef4253acceda3f8a88e6  data/flutter_assets/assets/app_icons/previews/gold.webp
++720559c3eab2662e60a8db2dc994c67235bd3f6a0517339749d4ca033097f1b3  data/flutter_assets/assets/app_icons/previews/line.webp
++87894a549f564b26bd0bcb940680a7442a34626c4507003fe5250832459497b8  data/flutter_assets/assets/app_icons/previews/matcha.webp
++d401b796b7b258dbf858b861bafe58a8eca0a2848e0700d76465e7c426c26434  data/flutter_assets/assets/app_icons/previews/midnight.webp
++668504124f5f193fa931dd132724cc911a49e35499fb917582b13e197c53da04  data/flutter_assets/assets/app_icons/previews/neon.webp
++1f90bfb6d129395f10c87f2232ee0384a981b48f680bbe08fd46d2cbbdceafca  data/flutter_assets/assets/app_icons/previews/ocean.webp
++e87d2e1ad19d51ce5ac4d60649315664be7a3224dc8da5d4b975e50d7ff9f365  data/flutter_assets/assets/app_icons/previews/oled.webp
++72902eea42007521acdb73b9d24a84f487e749d42437d936415e60e8c3701c17  data/flutter_assets/assets/app_icons/previews/paper.webp
++599435843d34c25c843563b6c2551e84816d08f02604dd26ffd7938881a64eeb  data/flutter_assets/assets/app_icons/previews/pixel.webp
++a1e93c7c26e314e94b3bdeb89547a0897b492b0a50b75234746baf754834d991  data/flutter_assets/assets/app_icons/previews/pop.webp
++2aff5715c65502cc412595ac7b48a91c216480d8764056c4f282293cc106deb0  data/flutter_assets/assets/app_icons/previews/sticker.webp
++4f31fe690c84b53229562ef5bad84ea09ef433353891a22bd94f75ec7498f328  data/flutter_assets/assets/app_icons/previews/strata.webp
++d75d29f5d30fbca15633525ca892d7ec5868c988b8361676eff52db1d85d6fa6  data/flutter_assets/assets/app_icons/previews/sunset.webp
++d2b87c985100f18369537f57920cc0d7fee82d1ce0f255ddd280579270cab315  data/flutter_assets/assets/app_icons/previews/synthwave.webp
++c47271aea7e370117a0c0f145e9de7a19d445674bcfd25c590b31e0126f811f7  data/flutter_assets/assets/app_icons/previews/ticket.webp
++cc7778e8a4eb673375dfa263ff595fe487607e139305affddaf4659310ab8cd8  data/flutter_assets/assets/app_icons/previews/tilde.webp
++fe33bd03de567f12dad84302f22de5c5a9de6f00de9feb110409f5be0f25e5e7  data/flutter_assets/assets/app_icons/previews/titanium.webp
++b6d6ebd88a692eccb616d9771aa7d9cf1eb584b797d24954bb8963fe6338b496  data/flutter_assets/assets/app_icons/previews/ultraviolet.webp
++483d5af920f0ed05516eba84b43dc11cc4c6fc2e71d3e4f16487b3eb0d994fe3  data/flutter_assets/assets/app_icons/previews/vhs.webp
++37378f7e1214cc7db49adcf39ba3a27327a9c9071e7e5c51595e011445342bc2  data/flutter_assets/assets/chapter_marker_model.bin
++a7ea4cd2e329e09986c4d1ec86fb14812bf66d84b411b658a44031a96b3014d7  data/flutter_assets/assets/emby_icon.svg
++882afbab965608c2d2bc627fd8016b962aa5a6be2d358f9de24a7b5967c5632e  data/flutter_assets/assets/go-noto-current-regular.ttf
++1eb9901df47c22443e93526b14efb949757b40d024a0eb19146eee3c40ea83c5  data/flutter_assets/assets/go-noto-kurrent-hangul.ttf
++f3bd2c7650a25f79874515dab1abbed8586908c13b51187a3378f8178a504e13  data/flutter_assets/assets/jellyfin_icon.svg
++83ea10105a98382884445231ca4ac0bc06c094bb6ac20e87de9d9f91006dd8b6  data/flutter_assets/assets/licenses/SpatialAudioBridge.txt
++e035267401ae84582a17dc9575f1791177bd2320da8c8022039815c52d713cc8  data/flutter_assets/assets/mal_mark.svg
++8964e210fcf5d88cf021e340bcfcb74253f80ec4697017f364cea14f78f9404b  data/flutter_assets/assets/mdblist_mark.svg
++1819bb852a4fbe04059e55cb4c8a4cf61f6086ddd286dde2b78196b9fe6963fb  data/flutter_assets/assets/player_icons/celluloid.svg
++2d757fba7abc51958ac0fce78b3439c4a3f72e6d29b447a5dc05e6f5607bc2cd  data/flutter_assets/assets/player_icons/iina.png
++e0828ac076708c5bbb82776dd2830b72c18390bf6d1207864f371bbe8a5b06cd  data/flutter_assets/assets/player_icons/infuse.png
++f9bc0760fd1732e82ce9564902319eb2fd535c1b7747676d6d9632beb048efb7  data/flutter_assets/assets/player_icons/just_player.png
++63dee20daf9f3f5408c2fc0f62e25acbb208de9e74c2c0ddf64f82cba9b671e0  data/flutter_assets/assets/player_icons/mpv.svg
++4d31faaf6f1f2876b2c15946613af6c7b1b64af610051054f90966901f077a4c  data/flutter_assets/assets/player_icons/mx_player.svg
++83f941c1f1c856e398e505dd77da315a54ed4a2a06d39cebcda0559ff358226a  data/flutter_assets/assets/player_icons/outplayer.png
++dfb348ca5e7a990e9cf2cfe6caa628108427711c85efaaff4d88d4a245fa2292  data/flutter_assets/assets/player_icons/potplayer.png
++6db69d198d42daabcbcbc5a3d1ee62ee8af43822a591f2f18496d9f4ce16a186  data/flutter_assets/assets/player_icons/vlc.svg
++1b239aaadb21d7cc31f1e68c9dc5025d411ea9d99efb5ea2a9e4b2c4448e6cfd  data/flutter_assets/assets/plex_chevron.svg
++8797e88801616f539799a4647fc42a37caa69e689dbf4321acd588fbd054d919  data/flutter_assets/assets/plezy.png
++6ce58b0d78b0ecd39f3d7f1d1d793dc50137ab3e3a69240f4f15f3b663f362f0  data/flutter_assets/assets/plezy_adaptive_foreground.svg
++b1bf95b68922914bb323db28eb21ab6077824e8166ff53870f9b09271245f833  data/flutter_assets/assets/rating_icons/imdb.svg
++00e51ba6e324f52b7737ec761475e96a03af92d44ff56fb9b9fbd30b52c17e12  data/flutter_assets/assets/rating_icons/letterboxd.svg
++826e60fbc6c1a7e9846f1193f62433d8fd8e59a889bae75c8d690b4238fe9cfd  data/flutter_assets/assets/rating_icons/metacritic.svg
++b5f66fa34210bad38182d32856d16402bb3e8e1eb762dc8bc692af4ba19733e7  data/flutter_assets/assets/rating_icons/rt_fresh.svg
++510d0f9fb77d72190ebf03208f04215a4e86f71e165488518ac75aa49cf4a79d  data/flutter_assets/assets/rating_icons/rt_rotten.svg
++a9dda82d9fe413bd7e9c1dade4e9065d2c1188f30aec64b803af3ce04036c181  data/flutter_assets/assets/rating_icons/rt_spilled.svg
++2ad511c7a101a7f2f8810434911df8c13cc126fa691272242037237172600bc3  data/flutter_assets/assets/rating_icons/rt_upright.svg
++1898aeae3d2f4486076ab3fd800a1b12693c296d062fc2149458860570cb19ac  data/flutter_assets/assets/rating_icons/tmdb.svg
++d85537fd4fc7b9300856b9685f566d93411f07d33ea0af8ea07cc2d0acecee8f  data/flutter_assets/assets/seerr_mark.svg
++9141668ced0b26512253e6396e805820716f35b57c92950d9da489f8b96a7ba4  data/flutter_assets/assets/shaders/anime4k/Anime4K_AutoDownscalePre_x2.glsl
++8c5fb67c76bed3021f8a27b050c3b97a6ac1b284f9ce91c04189015c354c0217  data/flutter_assets/assets/shaders/anime4k/Anime4K_Clamp_Highlights.glsl
++dd515c307d97d8e5c809f263dd94174cc5667b8c1299082cdff14e6ddfc8d4bc  data/flutter_assets/assets/shaders/anime4k/Anime4K_Restore_CNN_M.glsl
++da18324507c31947943a4401ddcaea669a027705c5d8f4675aeca8a671c2eea7  data/flutter_assets/assets/shaders/anime4k/Anime4K_Restore_CNN_VL.glsl
++249dc3be467f556ed3361deea79f42bac1ae57456c22588c2cc3c2ee8808909c  data/flutter_assets/assets/shaders/anime4k/Anime4K_Upscale_CNN_x2_M.glsl
++ff9028a58aac9ad470ecbe379c1accf72443b348fa59eac7af1f091e333c733e  data/flutter_assets/assets/shaders/anime4k/Anime4K_Upscale_CNN_x2_VL.glsl
++33d06265dcc83f0e521aa7343571022b3d76c9c4b05f98b61f75a5efd67bd921  data/flutter_assets/assets/shaders/artcnn/ArtCNN_C4F16.glsl
++7f6c52dc8da0b01b219824b6e11f7d61ac70674b7f2fd9ebfbce1eee260dc1b2  data/flutter_assets/assets/shaders/artcnn/ArtCNN_C4F16_DN.glsl
++b708e618b48e1b8f99b3ddc83a9cd2be264bac2e5249d7f68c54b47c09540869  data/flutter_assets/assets/shaders/artcnn/ArtCNN_C4F16_DS.glsl
++45352b79e53b06378a47d82201f65609ae66f698000d3f1710d42ea5bef90288  data/flutter_assets/assets/shaders/artcnn/ArtCNN_C4F32.glsl
++9eb5fe4d4448bfeaa3752c733b6a17f815dce612809a55df5ee64aa670871d83  data/flutter_assets/assets/shaders/artcnn/ArtCNN_C4F32_DN.glsl
++e7e7adbec118c8f5547dbadac25b0ab96e7944c57f7022324985ca415dc84bd0  data/flutter_assets/assets/shaders/artcnn/ArtCNN_C4F32_DS.glsl
++408efdd1f7e14252aa5cae562f6f3930712b111109bda3b0d7d362e67cd529e3  data/flutter_assets/assets/shaders/nvscaler/NVScaler.glsl
++bdc4654ea4673fe73533bca22a77efd219eda180ddc68934d9003ecfdb9ee568  data/flutter_assets/assets/simkl_mark.svg
++00641949ab0684ec364763bba33fe4f70f7c6cf2df396a5dfad5bafc574fd00a  data/flutter_assets/assets/trakt_circlemark.svg
++20c8ac64c9e346fe8d7d7f6be20c6e0700c71e964277b95ec676d7f4b28a6569  data/flutter_assets/fonts/MaterialIcons-Regular.otf
++8f40db314a0a7eab3ebc1817b78547496fbed922203783a1a8a4adb2afda0976  data/flutter_assets/packages/flex_color_picker/assets/opacity.png
++bce58eb2b2e43787b639d19dd2e82a7c1d2ba03435e23af5b20a82b63ba2eb9c  data/flutter_assets/packages/material_symbols_icons/lib/fonts/MaterialSymbolsOutlined.ttf
++e1859d95bf022aa3630952118d76e03d3be86613665c2f9d10819e4505e5424a  data/flutter_assets/packages/material_symbols_icons/lib/fonts/MaterialSymbolsRounded.ttf
++605d52221b7e76d0b37f571730d58845c8d8064024098c9341e5b1c97b663515  data/flutter_assets/packages/material_symbols_icons/lib/fonts/MaterialSymbolsSharp.ttf
++c5955e4bb55caa476c3ca01d5349a7d33105dfb8b8f5a99def44be190b48b932  data/flutter_assets/packages/wakelock_plus/assets/no_sleep.js
++1fe8436a743884cb65078fe8c7b38e18f5365f2a2961270916f426fd13c604af  data/flutter_assets/shaders/ink_sparkle.frag
++bc7599dbbbaab310efe41520574138d21fb18a88c8fe4495ed79315309336f6f  data/flutter_assets/shaders/stretch_effect.frag
++325a86063d26334c2eabe1743cea073b612540fbf3d8fc2ef0b5708e3763a8c7  data/icudtl.dat
++63f4ad2c8876946f32f060e4969a70df52a4e91eb3f779cb82e85c1bc773148b  flutter_windows.dll
++f6de9eb06b4170fa54e46d4fad55c6cd8af3fcbb1b9a6d967b38b222a6066f3c  libmpv-2.dll
++7c26614e1d733892c2deac7e245ce115504b1d80592dd0a01b08e3e5a55f89ca  msvcp140.dll
++206c931bf90fdad8816de3b5e2ef80b2bcaa9406c89ecc05fe6fddffe251e982  msvcp140_1.dll
++d50d7883f20d1dc6191768d3746f52dd9cac89c346ffaed5be1f110c2f34a838  msvcp140_2.dll
++3d0cbfaa1bf3eecf5a3f4491d2960ee803cb994f30292c6adc4a07c498f60e2b  msvcp140_atomic_wait.dll
++8a65c7596ef2e6938731f5a1058e7e40145b6d97967cc649231a076b9a608d78  msvcp140_codecvt_ids.dll
++06a5fe699753324705a9d99ea4c8b20d2a0f0e61158ec977fdd35aea770cc857  os_media_controls_plugin.dll
++71e98e456ebd1bf8d8688704cfa713b2c1be0c476099834d0efb25920c2d8140  plezy.exe
++8b26b99155c18b5cb6c2cb4895202d5d3a75e1888097f9882df0761c1dee7c45  screen_retriever_windows_plugin.dll
++ef6a07eafd2f5fdcdf2363a0e9f7677d397ee6cf11e023d3a50352784ce8d9bb  sentry.dll
++858141a2826f53e8374cb07de2638e0f1ac944f49b897dd558feba5597e86d1c  sqlite3.dll
++4718d840a61bcf2fa9da0e064dd6568a01cb391fe3db4e7913ef968806a291cd  universal_gamepad_plugin.dll
++8c0d78f89d5c0922e6f77e7e64f0a17b5f1ace5a0704cee8ce540d66d0dd72a4  url_launcher_windows_plugin.dll
++d1f4225df2cd877dbf130d5668a021dce3f94118455ff5ec952061c30afc9ce7  vcruntime140.dll
++a7146c08f89fe5b04541ab507cdb59ff7b44534d4ba3c668a426c6450a03434e  vcruntime140_1.dll
++cd862090370454630b31b174e3d4eb474fda38ea034998d1fe1767b0c99a8696  vulkan-1.dll
++5f721b2535db21b1ba3b6038842531a4665091cef73a7a0638fe1037e171a45a  window_manager_plugin.dll
+diff --git a/windows/shutdown/release/subset_font.py b/windows/shutdown/release/subset_font.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2df0f62923ed6d34d93d0c433bcd77536c1c1812
+--- /dev/null
++++ b/windows/shutdown/release/subset_font.py
+@@ -0,0 +1,19 @@
++from fontTools.ttLib import TTFont
++from pathlib import Path
++from fontTools import subset
++import sys
++a=Path(sys.argv[1]);b=Path(sys.argv[2]);c=Path(sys.argv[3])
++old=TTFont(a); font=TTFont(b)
++points=set(old.getBestCmap())|{0xf8c7,0xea5c,0xe425,0xe5cd}
++print('new',points-set(old.getBestCmap()),'existing',len(old.getBestCmap()))
++assert points<=font.getBestCmap().keys()
++opt=subset.Options()
++opt.layout_features=[]
++opt.recalc_timestamp=False
++opt.name_IDs=['*']
++opt.name_languages=['*']
++sub=subset.Subsetter(options=opt)
++sub.populate(unicodes=points);sub.subset(font);font.save(c)
++new=TTFont(c)
++assert points<=new.getBestCmap().keys() and 'fvar' in new and 'gvar' in new
++print(c.stat().st_size, len(new.getBestCmap()),list(new.keys()))
+diff --git a/windows/shutdown/setup.nsi b/windows/shutdown/setup.nsi
+new file mode 100644
+index 0000000000000000000000000000000000000000..2f8aec2681ed816098614a9c074ba2a55f9ff57e
+--- /dev/null
++++ b/windows/shutdown/setup.nsi
+@@ -0,0 +1,100 @@
++Target amd64-unicode
++Unicode true
++ManifestDPIAware true
++RequestExecutionLevel user
++SetCompressor /SOLID lzma
++SetCompressorDictSize 32
++!include "MUI2.nsh"
++!include "LogicLib.nsh"
++!include "FileFunc.nsh"
++
++!define NAME "Plezy 2.26.0 Audio Sync Edition"
++!define FOLDER "Plezy Audio Sync Edition"
++!define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PlezyAudioSyncEdition"
++!ifndef PAYLOAD
++  !error "Supply PAYLOAD with the path to the release directory."
++!endif
++!ifndef OUTPUT
++  !define OUTPUT "Plezy-2.26.0-Audio-Sync-Edition-Setup-x64.exe"
++!endif
++
++Name "${NAME}"
++OutFile "${OUTPUT}"
++InstallDir "$LOCALAPPDATA\Programs\${FOLDER}"
++BrandingText "${NAME}   |   Windows x64"
++VIProductVersion "2.26.0.160"
++VIAddVersionKey /LANG=1033 "ProductName" "${NAME}"
++VIAddVersionKey /LANG=1033 "ProductVersion" "2.26.0"
++VIAddVersionKey /LANG=1033 "FileDescription" "${NAME} (personal build)"
++VIAddVersionKey /LANG=1033 "FileVersion" "2.26.0.160"
++VIAddVersionKey /LANG=1033 "LegalCopyright" "Plezy contributors / GPL-3.0"
++ShowInstDetails nevershow
++ShowUninstDetails nevershow
++
++!define MUI_ABORTWARNING
++!define MUI_FINISHPAGE_RUN "$INSTDIR\plezy.exe"
++!define MUI_FINISHPAGE_SHOWREADME
++!define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
++!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(DesktopLink)"
++!define MUI_FINISHPAGE_SHOWREADME_FUNCTION MakeDesktopLink
++!insertmacro MUI_PAGE_WELCOME
++!insertmacro MUI_PAGE_INSTFILES
++!insertmacro MUI_PAGE_FINISH
++!insertmacro MUI_UNPAGE_CONFIRM
++!insertmacro MUI_UNPAGE_INSTFILES
++!insertmacro MUI_LANGUAGE "English"
++!insertmacro MUI_LANGUAGE "Polish"
++LangString DesktopLink ${LANG_ENGLISH} "Create a desktop shortcut"
++LangString DesktopLink ${LANG_POLISH} "Utwórz skrót na pulpicie"
++LangString ClosePlezy ${LANG_ENGLISH} "Please close Plezy and try again."
++LangString ClosePlezy ${LANG_POLISH} "Zamknij Plezy i spróbuj ponownie."
++
++!macro CheckRunning
++  SetShellVarContext current
++  SetRegView 64
++  FindWindow $0 "FLUTTER_RUNNER_WIN32_WINDOW" "Plezy Audio Sync Edition"
++  ${If} $0 != 0
++    MessageBox MB_OK|MB_ICONEXCLAMATION "$(ClosePlezy)" /SD IDOK
++    SetErrorLevel 1
++    Abort
++  ${EndIf}
++!macroend
++
++Function .onInit
++  !insertmacro CheckRunning
++FunctionEnd
++Function un.onInit
++  !insertmacro CheckRunning
++FunctionEnd
++Function MakeDesktopLink
++  SetOutPath "$INSTDIR"
++  CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\plezy.exe"
++FunctionEnd
++
++Section "Install"
++  SetOutPath "$INSTDIR"
++  SetOverwrite on
++  File /r "${PAYLOAD}\*"
++  WriteUninstaller "$INSTDIR\Uninstall.exe"
++  CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\plezy.exe"
++  WriteRegStr HKCU "${UNKEY}" "DisplayName" "${NAME}"
++  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "2.26.0"
++  WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
++  WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\plezy.exe"
++  WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
++  WriteRegStr HKCU "${UNKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
++  WriteRegDWORD HKCU "${UNKEY}" "NoModify" 1
++  WriteRegDWORD HKCU "${UNKEY}" "NoRepair" 1
++  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
++  WriteRegDWORD HKCU "${UNKEY}" "EstimatedSize" "$0"
++SectionEnd
++
++Section "Uninstall"
++  Delete "$SMPROGRAMS\${NAME}.lnk"
++  Delete "$DESKTOP\${NAME}.lnk"
++  !include "shutdown-files.nsh"
++  Delete "$INSTDIR\Uninstall.exe"
++  RMDir "$INSTDIR"
++  DeleteRegKey HKCU "${UNKEY}"
++SectionEnd
++
+diff --git a/windows/shutdown/shutdown-files.nsh b/windows/shutdown/shutdown-files.nsh
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6164620685b70df2417b1fa4b1fd4c20dd8acc7
+--- /dev/null
++++ b/windows/shutdown/shutdown-files.nsh
+@@ -0,0 +1,133 @@
++﻿Delete "$INSTDIR\LICENSE"
++Delete "$INSTDIR\Shutdown-Edition.txt"
++Delete "$INSTDIR\TRADEMARKS.md"
++Delete "$INSTDIR\VulkanRT-License.txt"
++Delete "$INSTDIR\WinSparkle.dll"
++Delete "$INSTDIR\auto_updater_windows_plugin.dll"
++Delete "$INSTDIR\concrt140.dll"
++Delete "$INSTDIR\connectivity_plus_plugin.dll"
++Delete "$INSTDIR\dartjni.dll"
++Delete "$INSTDIR\data\app.so"
++Delete "$INSTDIR\data\flutter_assets\AssetManifest.bin"
++Delete "$INSTDIR\data\flutter_assets\FontManifest.json"
++Delete "$INSTDIR\data\flutter_assets\NOTICES.Z"
++Delete "$INSTDIR\data\flutter_assets\NativeAssetsManifest.json"
++Delete "$INSTDIR\data\flutter_assets\assets\anilist_mark.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\crt.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\default-androidtv.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\default-tvos.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\ember.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\facet.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\glass.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\gold.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\line.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\matcha.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\midnight.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\neon.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\ocean.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\oled.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\paper.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\pixel.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\pop.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\sticker.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\strata.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\sunset.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\synthwave.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\ticket.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\tilde.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\titanium.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\ultraviolet.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\app_icons\previews\vhs.webp"
++Delete "$INSTDIR\data\flutter_assets\assets\chapter_marker_model.bin"
++Delete "$INSTDIR\data\flutter_assets\assets\emby_icon.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\go-noto-current-regular.ttf"
++Delete "$INSTDIR\data\flutter_assets\assets\go-noto-kurrent-hangul.ttf"
++Delete "$INSTDIR\data\flutter_assets\assets\jellyfin_icon.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\licenses\SpatialAudioBridge.txt"
++Delete "$INSTDIR\data\flutter_assets\assets\mal_mark.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\mdblist_mark.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\player_icons\celluloid.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\player_icons\iina.png"
++Delete "$INSTDIR\data\flutter_assets\assets\player_icons\infuse.png"
++Delete "$INSTDIR\data\flutter_assets\assets\player_icons\just_player.png"
++Delete "$INSTDIR\data\flutter_assets\assets\player_icons\mpv.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\player_icons\mx_player.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\player_icons\outplayer.png"
++Delete "$INSTDIR\data\flutter_assets\assets\player_icons\potplayer.png"
++Delete "$INSTDIR\data\flutter_assets\assets\player_icons\vlc.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\plex_chevron.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\plezy.png"
++Delete "$INSTDIR\data\flutter_assets\assets\plezy_adaptive_foreground.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\rating_icons\imdb.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\rating_icons\letterboxd.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\rating_icons\metacritic.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\rating_icons\rt_fresh.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\rating_icons\rt_rotten.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\rating_icons\rt_spilled.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\rating_icons\rt_upright.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\rating_icons\tmdb.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\seerr_mark.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\shaders\anime4k\Anime4K_AutoDownscalePre_x2.glsl"
++Delete "$INSTDIR\data\flutter_assets\assets\shaders\anime4k\Anime4K_Clamp_Highlights.glsl"
++Delete "$INSTDIR\data\flutter_assets\assets\shaders\anime4k\Anime4K_Restore_CNN_M.glsl"
++Delete "$INSTDIR\data\flutter_assets\assets\shaders\anime4k\Anime4K_Restore_CNN_VL.glsl"
++Delete "$INSTDIR\data\flutter_assets\assets\shaders\anime4k\Anime4K_Upscale_CNN_x2_M.glsl"
++Delete "$INSTDIR\data\flutter_assets\assets\shaders\anime4k\Anime4K_Upscale_CNN_x2_VL.glsl"
++Delete "$INSTDIR\data\flutter_assets\assets\shaders\artcnn\ArtCNN_C4F16.glsl"
++Delete "$INSTDIR\data\flutter_assets\assets\shaders\artcnn\ArtCNN_C4F16_DN.glsl"
++Delete "$INSTDIR\data\flutter_assets\assets\shaders\artcnn\ArtCNN_C4F16_DS.glsl"
++Delete "$INSTDIR\data\flutter_assets\assets\shaders\artcnn\ArtCNN_C4F32.glsl"
++Delete "$INSTDIR\data\flutter_assets\assets\shaders\artcnn\ArtCNN_C4F32_DN.glsl"
++Delete "$INSTDIR\data\flutter_assets\assets\shaders\artcnn\ArtCNN_C4F32_DS.glsl"
++Delete "$INSTDIR\data\flutter_assets\assets\shaders\nvscaler\NVScaler.glsl"
++Delete "$INSTDIR\data\flutter_assets\assets\simkl_mark.svg"
++Delete "$INSTDIR\data\flutter_assets\assets\trakt_circlemark.svg"
++Delete "$INSTDIR\data\flutter_assets\fonts\MaterialIcons-Regular.otf"
++Delete "$INSTDIR\data\flutter_assets\packages\flex_color_picker\assets\opacity.png"
++Delete "$INSTDIR\data\flutter_assets\packages\material_symbols_icons\lib\fonts\MaterialSymbolsOutlined.ttf"
++Delete "$INSTDIR\data\flutter_assets\packages\material_symbols_icons\lib\fonts\MaterialSymbolsRounded.ttf"
++Delete "$INSTDIR\data\flutter_assets\packages\material_symbols_icons\lib\fonts\MaterialSymbolsSharp.ttf"
++Delete "$INSTDIR\data\flutter_assets\packages\wakelock_plus\assets\no_sleep.js"
++Delete "$INSTDIR\data\flutter_assets\shaders\ink_sparkle.frag"
++Delete "$INSTDIR\data\flutter_assets\shaders\stretch_effect.frag"
++Delete "$INSTDIR\data\icudtl.dat"
++Delete "$INSTDIR\flutter_windows.dll"
++Delete "$INSTDIR\libmpv-2.dll"
++Delete "$INSTDIR\msvcp140.dll"
++Delete "$INSTDIR\msvcp140_1.dll"
++Delete "$INSTDIR\msvcp140_2.dll"
++Delete "$INSTDIR\msvcp140_atomic_wait.dll"
++Delete "$INSTDIR\msvcp140_codecvt_ids.dll"
++Delete "$INSTDIR\os_media_controls_plugin.dll"
++Delete "$INSTDIR\plezy.exe"
++Delete "$INSTDIR\screen_retriever_windows_plugin.dll"
++Delete "$INSTDIR\sentry.dll"
++Delete "$INSTDIR\sqlite3.dll"
++Delete "$INSTDIR\universal_gamepad_plugin.dll"
++Delete "$INSTDIR\url_launcher_windows_plugin.dll"
++Delete "$INSTDIR\vcruntime140.dll"
++Delete "$INSTDIR\vcruntime140_1.dll"
++Delete "$INSTDIR\vulkan-1.dll"
++Delete "$INSTDIR\window_manager_plugin.dll"
++RMDir "$INSTDIR\data\flutter_assets\shaders"
++RMDir "$INSTDIR\data\flutter_assets\packages\wakelock_plus\assets"
++RMDir "$INSTDIR\data\flutter_assets\packages\wakelock_plus"
++RMDir "$INSTDIR\data\flutter_assets\packages\material_symbols_icons\lib\fonts"
++RMDir "$INSTDIR\data\flutter_assets\packages\material_symbols_icons\lib"
++RMDir "$INSTDIR\data\flutter_assets\packages\material_symbols_icons"
++RMDir "$INSTDIR\data\flutter_assets\packages\flex_color_picker\assets"
++RMDir "$INSTDIR\data\flutter_assets\packages\flex_color_picker"
++RMDir "$INSTDIR\data\flutter_assets\packages"
++RMDir "$INSTDIR\data\flutter_assets\fonts"
++RMDir "$INSTDIR\data\flutter_assets\assets\shaders\nvscaler"
++RMDir "$INSTDIR\data\flutter_assets\assets\shaders\artcnn"
++RMDir "$INSTDIR\data\flutter_assets\assets\shaders\anime4k"
++RMDir "$INSTDIR\data\flutter_assets\assets\shaders"
++RMDir "$INSTDIR\data\flutter_assets\assets\rating_icons"
++RMDir "$INSTDIR\data\flutter_assets\assets\player_icons"
++RMDir "$INSTDIR\data\flutter_assets\assets\licenses"
++RMDir "$INSTDIR\data\flutter_assets\assets\app_icons\previews"
++RMDir "$INSTDIR\data\flutter_assets\assets\app_icons"
++RMDir "$INSTDIR\data\flutter_assets\assets"
++RMDir "$INSTDIR\data\flutter_assets"
++RMDir "$INSTDIR\data"
