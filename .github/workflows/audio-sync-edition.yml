@@ -1,0 +1,61 @@
+name: Build Audio Sync Edition (Windows x64)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - patches/plezy-audio-sync.patch
+permissions:
+  contents: read
+concurrency:
+  group: plezy-audio-sync-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch pinned Plezy source and apply personal edition patch
+        shell: pwsh
+        run: |
+          git init upstream
+          git -C upstream config core.autocrlf false
+          git -C upstream remote add origin https://github.com/edde746/plezy.git
+          git -C upstream fetch --depth 1 origin 671a0d7b7bf7dacf37dc4a6086b6a9c0734904f7
+          if ($LASTEXITCODE -ne 0) { throw 'Upstream fetch failed' }
+          git -C upstream checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Upstream checkout failed' }
+          $patch = (Resolve-Path 'patches/plezy-audio-sync.patch').Path
+          git -C upstream apply --check --whitespace=nowarn $patch
+          if ($LASTEXITCODE -ne 0) { throw 'Patch check failed' }
+          git -C upstream apply --whitespace=nowarn $patch
+          if ($LASTEXITCODE -ne 0) { throw 'Patch apply failed' }
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.47.1'
+          cache: false
+          pub-cache: false
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.11 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
+          "${env:ProgramFiles(x86)}\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Check route logic
+        working-directory: upstream
+        run: dart test/audio_sync/route_smoke.dart
+      - name: Build installer
+        working-directory: upstream
+        shell: pwsh
+        run: ./windows/shutdown/build.ps1
+      - name: Retain Windows installer and portable ZIP
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: Plezy-Audio-Sync-Edition-Windows-x64
+          path: upstream/build/audio-sync/*
+          if-no-files-found: error
+          retention-days: 7
