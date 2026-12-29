@@ -3253,10 +3253,10 @@ index abb57d88ba8e940711244c4c1877923fc0d23901..0cdb27c6903b4a41a6fd8deb443e817c
  constexpr wchar_t kRegModeDeviceName[] = L"ModeDeviceName";
 diff --git a/windows/shutdown/build.ps1 b/windows/shutdown/build.ps1
 new file mode 100644
-index 0000000000000000000000000000000000000000..fff7c782b48d588cc5fbfe8a41ae41a68d5de823
+index 0000000000000000000000000000000000000000..4175fc7acb5c3e596f8c969f397bb3b5aa1943fc
 --- /dev/null
 +++ b/windows/shutdown/build.ps1
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,34 @@
 +# Optional clean build from source on a Windows x64 development machine.
 +# Flutter 3.47.1, Visual Studio with Desktop development with C++, Python 3 and NSIS 3.11.
 +$ErrorActionPreference = 'Stop'
@@ -3282,9 +3282,15 @@ index 0000000000000000000000000000000000000000..fff7c782b48d588cc5fbfe8a41ae41a6
 +& python "$PSScriptRoot\manifest.py" $release
 +Assert-NativeBuildResult
 +$destination = (New-Item -ItemType Directory -Force -Path 'build\audio-sync').FullName
-+& makensis.exe /INPUTCHARSET UTF8 "/DPAYLOAD=$release" "/DOUTPUT=$destination\Plezy-2.26.0-Audio-Sync-Edition-Setup-x64.exe" "$PSScriptRoot\setup.nsi"
++# Stage both outputs outside the artifact directory, then publish only complete files.
++$staging = (New-Item -ItemType Directory -Force -Path 'build\audio-sync-staging').FullName
++$portableName = 'Plezy-2.26.0-Audio-Sync-Edition-Portable-x64.zip'
++$setupName = 'Plezy-2.26.0-Audio-Sync-Edition-Setup-x64.exe'
++Compress-Archive -Path "$release\*" -DestinationPath "$staging\$portableName" -Force
++Move-Item -LiteralPath "$staging\$portableName" -Destination "$destination\$portableName" -Force
++& makensis.exe /INPUTCHARSET UTF8 "/DPAYLOAD=$release" "/DOUTPUT=$staging\$setupName" "$PSScriptRoot\setup.nsi"
 +Assert-NativeBuildResult
-+Compress-Archive -Path "$release\*" -DestinationPath "$destination\Plezy-2.26.0-Audio-Sync-Edition-Portable-x64.zip" -Force
++Move-Item -LiteralPath "$staging\$setupName" -Destination "$destination\$setupName" -Force
 diff --git a/windows/shutdown/manifest.py b/windows/shutdown/manifest.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..5fa41813735103099acfb74ebf4bb81e23826c2f
@@ -3616,11 +3622,11 @@ index 0000000000000000000000000000000000000000..2df0f62923ed6d34d93d0c433bcd7753
 +print(c.stat().st_size, len(new.getBestCmap()),list(new.keys()))
 diff --git a/windows/shutdown/setup.nsi b/windows/shutdown/setup.nsi
 new file mode 100644
-index 0000000000000000000000000000000000000000..2f8aec2681ed816098614a9c074ba2a55f9ff57e
+index 0000000000000000000000000000000000000000..b58d43056515452dc844f1e4d483112dd44aa0b4
 --- /dev/null
 +++ b/windows/shutdown/setup.nsi
 @@ -0,0 +1,100 @@
-+Target amd64-unicode
++Target x86-unicode
 +Unicode true
 +ManifestDPIAware true
 +RequestExecutionLevel user

@@ -34,6 +34,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Patch check failed' }
           git -C upstream apply --whitespace=nowarn $patch
           if ($LASTEXITCODE -ne 0) { throw 'Patch apply failed' }
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.11 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
+          "${env:ProgramFiles(x86)}\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Preflight installer compiler with isolated test payload
+        shell: pwsh
+        run: |
+          $probe = Join-Path $env:RUNNER_TEMP 'plezy-nsis-preflight'
+          $payload = Join-Path $probe 'payload'
+          New-Item -ItemType Directory -Force $payload | Out-Null
+          Set-Content -LiteralPath (Join-Path $payload 'plezy.exe') -Value 'temporary NSIS preflight, not a real executable'
+          $script = (Resolve-Path 'upstream/windows/shutdown/setup.nsi').Path
+          $out = Join-Path $probe 'preflight-only.exe'
+          & makensis.exe /INPUTCHARSET UTF8 "/DPAYLOAD=$payload" "/DOUTPUT=$out" $script
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $out -PathType Leaf)) { throw 'NSIS installer preflight failed' }
+          Remove-Item -LiteralPath $probe -Recurse -Force
       - name: Install pinned Flutter SDK
         shell: pwsh
         run: |
@@ -56,12 +74,6 @@ jobs:
           git config --global --add safe.directory (Join-Path $dir 'flutter').Replace('\','/')
           & "$bin\flutter.bat" --version
           if ($LASTEXITCODE -ne 0) { throw 'Flutter startup failed' }
-      - name: Install NSIS
-        shell: pwsh
-        run: |
-          choco install nsis --version=3.11 -y --no-progress
-          if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
-          "${env:ProgramFiles(x86)}\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - name: Check route logic
         working-directory: upstream
         run: dart test/audio_sync/route_smoke.dart
@@ -69,10 +81,11 @@ jobs:
         working-directory: upstream
         shell: pwsh
         run: ./windows/shutdown/build.ps1
-      - name: Retain Windows installer and portable ZIP
+      - name: Retain completed installer or portable ZIP
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: Plezy-Audio-Sync-Edition-Windows-x64
           path: upstream/build/audio-sync/*
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
