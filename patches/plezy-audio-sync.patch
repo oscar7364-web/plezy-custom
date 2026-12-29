@@ -2874,7 +2874,7 @@ index 6e1f0d8a1102ad589203edf47ebc61941888e769..aa04610e0e46f2a035268dd1c91aafda
      test('offline=true requires offlineWatchService', () {
        expect(
 diff --git a/windows/runner/CMakeLists.txt b/windows/runner/CMakeLists.txt
-index 8a83daa012c9f78537c5aa432c3219b701cba9f2..0089d32fa7834238112a345f3ae8fe46d391f45b 100644
+index 8a83daa012c9f78537c5aa432c3219b701cba9f2..1b13bd71ee407d2669e7534c100176b8700b6a76 100644
 --- a/windows/runner/CMakeLists.txt
 +++ b/windows/runner/CMakeLists.txt
 @@ -3,6 +3,7 @@ project(runner LANGUAGES CXX)
@@ -2889,7 +2889,7 @@ index 8a83daa012c9f78537c5aa432c3219b701cba9f2..0089d32fa7834238112a345f3ae8fe46
  )
  
  apply_standard_settings(${BINARY_NAME})
-+set_source_files_properties(audio_sync_devices.cpp PROPERTIES COMPILE_OPTIONS "/utf-8")
++target_compile_options(${BINARY_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
  
  target_precompile_headers(${BINARY_NAME} PRIVATE "pch.h")
  
