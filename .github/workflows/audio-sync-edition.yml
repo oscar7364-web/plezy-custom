@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - patches/plezy-audio-sync.patch
+      - .github/workflows/audio-sync-edition.yml
 permissions:
   contents: read
 concurrency:
@@ -33,12 +34,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Patch check failed' }
           git -C upstream apply --whitespace=nowarn $patch
           if ($LASTEXITCODE -ne 0) { throw 'Patch apply failed' }
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
-        with:
-          channel: stable
-          flutter-version: '3.47.1'
-          cache: false
-          pub-cache: false
+      - name: Install pinned Flutter SDK
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'flutter_windows_3.47.1-stable.zip'
+          curl.exe --fail --location --retry 3 'https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.47.1-stable.zip' --output $zip
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter download failed' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '4cbf94fde1f5f8d6b9fc50b2483b57cf2077f61712282c2f4cf92560168f442b') { throw 'Flutter archive checksum mismatch' }
+          $dir = 'D:\flutter-sdk'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          if (Test-Path $sevenZip) {
+            & $sevenZip x $zip "-o$dir" -y -bd -bso0
+            if ($LASTEXITCODE -ne 0) { throw 'Flutter extraction failed' }
+          } else {
+            Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          }
+          Remove-Item $zip -Force
+          $bin = Join-Path $dir 'flutter\bin'
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          git config --global --add safe.directory (Join-Path $dir 'flutter').Replace('\','/')
+          & "$bin\flutter.bat" --version
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter startup failed' }
       - name: Install NSIS
         shell: pwsh
         run: |
